@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450">
+<title>Circles: rigid bodies falling through a funnel</title>
+<defs>
+<pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#ffffff" stroke-width="1"/></pattern>
+</defs>
+<rect width="800" height="450" fill="#0c1016"/>
+<rect width="800" height="450" fill="url(#grid)" opacity="0.05"/>
+<path d="M190 18L352 118M610 18L448 118" fill="none" stroke="#6b7787" stroke-width="4" stroke-linecap="round"/>
+<path d="M60 431.5H740" stroke="#6b7787" stroke-width="3"/>
+<g fill="#161b22" stroke="#8a97a8" stroke-width="1.5">
+<circle cx="304" cy="150" r="4"/><circle cx="352" cy="150" r="4"/><circle cx="400" cy="150" r="4"/><circle cx="448" cy="150" r="4"/><circle cx="496" cy="150" r="4"/>
+<circle cx="280" cy="182" r="4"/><circle cx="328" cy="182" r="4"/><circle cx="376" cy="182" r="4"/><circle cx="424" cy="182" r="4"/><circle cx="472" cy="182" r="4"/><circle cx="520" cy="182" r="4"/>
+<circle cx="256" cy="214" r="4"/><circle cx="304" cy="214" r="4"/><circle cx="352" cy="214" r="4"/><circle cx="400" cy="214" r="4"/><circle cx="448" cy="214" r="4"/><circle cx="496" cy="214" r="4"/><circle cx="544" cy="214" r="4"/>
+</g>
+<g fill="none" stroke-linecap="round" opacity="0.12">
+<path d="M300 40V16" stroke="#e8b04a" stroke-width="24"/>
+<path d="M365 70V40" stroke="#b48ee8" stroke-width="30"/>
+<path d="M430 52V32" stroke="#5ccfe6" stroke-width="18"/>
+<path d="M395 100V78" stroke="#8fd16a" stroke-width="22"/>
+<path d="M470 236L476 214" stroke="#8fd16a" stroke-width="22"/>
+<path d="M530 250L528 228" stroke="#5ccfe6" stroke-width="16"/>
+</g>
+<g fill="#e8b04a" stroke="#6e4f17" stroke-width="1.5">
+<circle cx="148" cy="416" r="14"/><circle cx="288" cy="418" r="12"/><circle cx="428" cy="420" r="10"/><circle cx="568" cy="418" r="12"/>
+<circle cx="190" cy="395" r="11"/><circle cx="330" cy="396" r="10"/><circle cx="470" cy="393" r="13"/><circle cx="610" cy="395" r="11"/>
+<circle cx="260" cy="371" r="11"/><circle cx="372" cy="370" r="12"/><circle cx="484" cy="368" r="14"/>
+<circle cx="302" cy="346" r="12"/><circle cx="414" cy="344" r="14"/><circle cx="554" cy="346" r="12"/>
+<circle cx="316" cy="320" r="14"/><circle cx="386" cy="299" r="11"/><circle cx="400" cy="274" r="12"/>
+<circle cx="300" cy="40" r="13"/><circle cx="424" cy="198" r="10"/>
+<path d="M148 416l9-10M372 370l-11 4M414 344v-13M300 40l9 9M484 368l12-6M424 198l-7-7" stroke-width="2" stroke-linecap="round"/>
+</g>
+<g fill="#5ccfe6" stroke="#1f6573" stroke-width="1.5">
+<circle cx="176" cy="419" r="11"/><circle cx="344" cy="419" r="11"/><circle cx="456" cy="416" r="14"/><circle cx="624" cy="417" r="13"/>
+<circle cx="218" cy="392" r="14"/><circle cx="358" cy="393" r="13"/><circle cx="526" cy="396" r="10"/>
+<circle cx="316" cy="368" r="14"/><circle cx="428" cy="369" r="13"/><circle cx="568" cy="371" r="11"/>
+<circle cx="274" cy="347" r="11"/><circle cx="498" cy="347" r="11"/>
+<circle cx="288" cy="321" r="13"/><circle cx="400" cy="320" r="14"/><circle cx="414" cy="297" r="13"/>
+<circle cx="430" cy="52" r="10"/><circle cx="530" cy="250" r="9"/>
+<path d="M456 416l-10-9M316 368l13 3M400 320l6-12M430 52l-7 7M218 392l-4 13M624 417l9-9" stroke-width="2" stroke-linecap="round"/>
+</g>
+<g fill="#e5735f" stroke="#7a3226" stroke-width="1.5">
+<circle cx="204" cy="417" r="13"/><circle cx="372" cy="416" r="14"/><circle cx="540" cy="416" r="14"/>
+<circle cx="246" cy="397" r="9"/><circle cx="386" cy="394" r="12"/><circle cx="498" cy="392" r="14"/>
+<circle cx="344" cy="372" r="10"/><circle cx="540" cy="369" r="13"/>
+<circle cx="246" cy="344" r="14"/><circle cx="442" cy="346" r="12"/>
+<circle cx="344" cy="323" r="11"/><circle cx="484" cy="320" r="14"/><circle cx="470" cy="300" r="10"/><circle cx="372" cy="273" r="13"/>
+<circle cx="480" cy="30" r="11"/><circle cx="300" cy="240" r="11"/>
+<path d="M372 416l4-13M498 392l-12-6M246 344l10 9M480 30l10-4M540 369l-9 9M300 240l-8-7" stroke-width="2" stroke-linecap="round"/>
+</g>
+<g fill="#8fd16a" stroke="#41692a" stroke-width="1.5">
+<circle cx="232" cy="420" r="10"/><circle cx="400" cy="418" r="12"/><circle cx="596" cy="420" r="10"/>
+<circle cx="162" cy="393" r="13"/><circle cx="442" cy="395" r="11"/><circle cx="582" cy="392" r="14"/>
+<circle cx="288" cy="369" r="13"/><circle cx="512" cy="370" r="12"/>
+<circle cx="358" cy="345" r="13"/><circle cx="526" cy="344" r="14"/>
+<circle cx="428" cy="324" r="10"/><circle cx="330" cy="298" r="12"/><circle cx="428" cy="272" r="14"/>
+<circle cx="395" cy="100" r="12"/><circle cx="470" cy="236" r="12"/>
+<path d="M582 392l-9-10M526 344l13-4M428 272l-5-12M395 100l11 4M162 393l-12 5" stroke-width="2" stroke-linecap="round"/>
+</g>
+<g fill="#b48ee8" stroke="#563d80" stroke-width="1.5">
+<circle cx="260" cy="416" r="14"/><circle cx="484" cy="417" r="13"/><circle cx="680" cy="419" r="11"/>
+<circle cx="302" cy="392" r="14"/><circle cx="554" cy="394" r="12"/>
+<circle cx="204" cy="370" r="12"/><circle cx="400" cy="368" r="14"/><circle cx="596" cy="368" r="14"/>
+<circle cx="386" cy="348" r="10"/><circle cx="456" cy="321" r="13"/><circle cx="358" cy="296" r="14"/>
+<circle cx="365" cy="70" r="16"/><circle cx="390" cy="232" r="8"/>
+<path d="M260 416l-13 4M400 368l8 11M365 70l-11-11M596 368l5-13M358 296l10 9" stroke-width="2" stroke-linecap="round"/>
+</g>
+<g fill="#8a9bb0" stroke="#3f4a57" stroke-width="1.5">
+<circle cx="120" cy="418" r="12"/><circle cx="316" cy="417" r="13"/><circle cx="512" cy="419" r="11"/><circle cx="652" cy="416" r="14"/>
+<circle cx="274" cy="394" r="12"/><circle cx="414" cy="392" r="14"/><circle cx="638" cy="393" r="13"/>
+<circle cx="232" cy="368" r="14"/><circle cx="456" cy="373" r="9"/>
+<circle cx="330" cy="344" r="14"/><circle cx="470" cy="345" r="13"/>
+<circle cx="372" cy="322" r="12"/><circle cx="512" cy="323" r="11"/><circle cx="442" cy="296" r="14"/>
+<circle cx="338" cy="166" r="9"/><circle cx="520" cy="6" r="12"/>
+<path d="M652 416l-12 7M414 392l13-4M330 344l-7-12M442 296l12 6M338 166l6 6" stroke-width="2" stroke-linecap="round"/>
+</g>
+</svg>

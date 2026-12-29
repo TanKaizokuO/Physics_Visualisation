@@ -1,0 +1,40 @@
+# Response headers for Cloudflare Workers Static Assets (the Pages format).
+# tools/ serve also reads this file, so local runs match the live site.
+#
+# Security for every response (HST-6): only this site, plus the
+# 'wasm-unsafe-eval' that WebAssembly compilation needs. No inline scripts or
+# styles anywhere, so neither needs 'unsafe-inline'. No COOP/COEP yet: only
+# threads need cross-origin isolation (HST-7).
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+
+# Caching (HST-5). Cloudflare joins values when several rules set the same
+# header, so each path gets exactly one Cache-Control rule below and the
+# catch-all above sets none.
+
+# Pages always check for a new version.
+/
+  Cache-Control: public, max-age=0, must-revalidate
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+/404.html
+  Cache-Control: public, max-age=0, must-revalidate
+
+# Scripts, styles and demo modules carry a content hash in their names
+# (tools/build_site.mjs), so a name never changes meaning: cache for a year.
+/js/*
+  Cache-Control: public, max-age=31536000, immutable
+/css/*
+  Cache-Control: public, max-age=31536000, immutable
+/demos/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Measured results change with every test run and are not hashed.
+/results/*
+  Cache-Control: public, max-age=0, must-revalidate
+
+# Posters keep their names; a short cache is enough.
+/posters/*
+  Cache-Control: public, max-age=3600

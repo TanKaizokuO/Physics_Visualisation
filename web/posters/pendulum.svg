@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 800 450" width="800" height="450">
+<title>Pendulum: a chaotic double pendulum</title>
+<defs>
+<pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#ffffff" stroke-width="1"/></pattern>
+<filter id="blur" filterUnits="userSpaceOnUse" x="0" y="0" width="800" height="450"><feGaussianBlur stdDeviation="4"/></filter>
+<filter id="halo" filterUnits="userSpaceOnUse" x="0" y="0" width="800" height="450"><feGaussianBlur stdDeviation="7"/></filter>
+<radialGradient id="b1" cx="0.35" cy="0.32" r="0.75"><stop offset="0" stop-color="#eef1f5"/><stop offset="1" stop-color="#5f6e81"/></radialGradient>
+<radialGradient id="b2" cx="0.35" cy="0.32" r="0.75"><stop offset="0" stop-color="#ffffff"/><stop offset="0.45" stop-color="#bff3fc"/><stop offset="1" stop-color="#3ea6bf"/></radialGradient>
+<path id="tD" d="M360 280C375 289.7 323.3 363 340 378S445 383 460 370S414.2 308.3 430 300S524.2 336.7 555 320"/>
+<path id="tE" d="M555 320C585.8 303.3 612.8 214.7 615 200S583.7 221.3 568 232"/>
+</defs>
+<rect width="800" height="450" fill="#0b0e12"/>
+<rect width="800" height="450" fill="url(#grid)" opacity="0.05"/>
+<circle cx="400" cy="170" r="225" fill="none" stroke="#8a9bb0" stroke-width="1" opacity="0.07"/>
+<circle cx="400" cy="170" r="120" fill="none" stroke="#8a9bb0" stroke-width="1" stroke-dasharray="2 6" opacity="0.2"/>
+<path d="M376 170H424M400 146V194" stroke="#8a9bb0" stroke-width="1" opacity="0.25"/>
+<path d="M400 170V222" stroke="#8a9bb0" stroke-width="1" stroke-dasharray="3 3" opacity="0.35"/>
+<path d="M400 205A35 35 0 0 0 420.1 198.7" fill="none" stroke="#63d0e6" stroke-width="1.2" opacity="0.55"/>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M480 375C446.7 360 418.3 342.5 380 330S281.7 326.7 250 300S185 183.3 190 170S273.3 241.7 280 220S221.7 56.7 230 40S298.3 123.3 330 120S381.7 30 420 20S543.3 30 560 60S515.8 162.5 520 200S591.7 263.3 585 285S527.5 319.2 480 330S310 341.7 300 350" stroke="#4b44a8" stroke-width="1.2" opacity="0.12"/>
+<path d="M300 350C290 358.3 380 388.3 420 380S531.7 321.7 540 300S473.3 243.3 470 250S498.3 340 520 340S588.3 288.3 600 250" stroke="#5b4fc7" stroke-width="1.4" opacity="0.18"/>
+<path d="M600 250C611.7 211.7 610 145 590 110S518.3 56.7 480 40S398.3 3.3 360 10S260 51.7 250 80" stroke="#6366dc" stroke-width="1.6" opacity="0.28"/>
+<path d="M250 80C240 108.3 308.3 155 300 180S208.3 206.7 200 230S223.3 311.7 250 320S345 270.3 360 280" stroke="#5a9de6" stroke-width="1.8" opacity="0.45"/>
+<use href="#tD" xlink:href="#tD" stroke="#63d0e6" stroke-width="7" opacity="0.3" filter="url(#blur)"/>
+<use href="#tE" xlink:href="#tE" stroke="#8be3f2" stroke-width="9" opacity="0.5" filter="url(#blur)"/>
+<use href="#tD" xlink:href="#tD" stroke="#63d0e6" stroke-width="2" opacity="0.8"/>
+<use href="#tE" xlink:href="#tE" stroke="#c8f6ff" stroke-width="2.4"/>
+</g>
+<path d="M400 170L469 268L568 232" fill="none" stroke="#c9d1db" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="400" cy="170" r="6" fill="#0b0e12" stroke="#e6e9ee" stroke-width="2"/>
+<circle cx="469" cy="268" r="12" fill="url(#b1)" stroke="#0b0e12" stroke-width="1"/>
+<circle cx="568" cy="232" r="22" fill="#63d0e6" opacity="0.45" filter="url(#halo)"/>
+<circle cx="568" cy="232" r="12" fill="url(#b2)"/>
+</svg>

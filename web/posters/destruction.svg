@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 800 450" width="800" height="450">
+<title>Destruction: a wrecking ball breaking a linked wall</title>
+<defs>
+<pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#ffffff" stroke-width="1"/></pattern>
+<pattern id="chain" width="16" height="10" patternUnits="userSpaceOnUse"><rect x="1.5" y="2" width="11" height="6" rx="3" fill="none" stroke="#9aa3ad" stroke-width="1.6"/><path d="M11 5H16M0 5H2" stroke="#6c747e" stroke-width="2.4"/></pattern>
+<radialGradient id="ball" cx="0.36" cy="0.32" r="0.75"><stop offset="0" stop-color="#4b535e"/><stop offset="0.55" stop-color="#1d2228"/><stop offset="1" stop-color="#0b0d10"/></radialGradient>
+<radialGradient id="flash"><stop offset="0" stop-color="#fff2c4" stop-opacity="0.5"/><stop offset="1" stop-color="#fff2c4" stop-opacity="0"/></radialGradient>
+<g id="re"><circle cx="470" r="9.5"/><circle cx="490" r="9.5"/><circle cx="510" r="9.5"/><circle cx="530" r="9.5"/><circle cx="550" r="9.5"/><circle cx="570" r="9.5"/><circle cx="590" r="9.5"/><circle cx="610" r="9.5"/></g>
+<g id="ro"><circle cx="480" r="9.5"/><circle cx="500" r="9.5"/><circle cx="520" r="9.5"/><circle cx="540" r="9.5"/><circle cx="560" r="9.5"/><circle cx="580" r="9.5"/><circle cx="600" r="9.5"/></g>
+<path id="za" d="M470 17.3l10-17.3 10 17.3 10-17.3 10 17.3 10-17.3 10 17.3 10-17.3 10 17.3 10-17.3 10 17.3 10-17.3 10 17.3 10-17.3 10 17.3"/>
+<path id="zb" d="M470 0l10 17.3 10-17.3 10 17.3 10-17.3 10 17.3 10-17.3 10 17.3 10-17.3 10 17.3 10-17.3 10 17.3 10-17.3 10 17.3 10-17.3"/>
+</defs>
+<rect width="800" height="450" fill="#0c1016"/>
+<rect width="800" height="450" fill="url(#grid)" opacity="0.05"/>
+<rect y="420" width="800" height="30" fill="#11161d"/>
+<path d="M0 420.5H800" stroke="#5a6573" stroke-width="1.5"/>
+<path d="M241.2 399A410.2 410.2 0 0 0 442 302" fill="none" stroke="#8a9bb0" stroke-width="1" stroke-dasharray="3 7" opacity="0.25"/>
+<circle cx="346.6" cy="365.2" r="42" fill="#8a9bb0" opacity="0.03"/>
+<circle cx="396.4" cy="337.1" r="42" fill="#8a9bb0" opacity="0.05"/>
+<rect x="170" y="-10" width="363" height="10" fill="url(#chain)" transform="rotate(48.5 170 -5)"/>
+<g fill="#3a4450" stroke="#8193a8" stroke-width="1.2">
+<use href="#re" xlink:href="#re" y="410"/>
+<use href="#ro" xlink:href="#ro" y="392.7"/>
+<use href="#re" xlink:href="#re" y="375.4"/>
+<use href="#ro" xlink:href="#ro" y="358.1"/>
+<circle cx="490" cy="340.8" r="9.5"/><circle cx="510" cy="340.8" r="9.5"/><circle cx="530" cy="340.8" r="9.5"/><circle cx="550" cy="340.8" r="9.5"/><circle cx="570" cy="340.8" r="9.5"/><circle cx="590" cy="340.8" r="9.5"/><circle cx="610" cy="340.8" r="9.5"/>
+<circle cx="502" cy="323.5" r="9.5"/><circle cx="520" cy="323.5" r="9.5"/><circle cx="540" cy="323.5" r="9.5"/><circle cx="560" cy="323.5" r="9.5"/><circle cx="580" cy="323.5" r="9.5"/><circle cx="600" cy="323.5" r="9.5"/>
+<circle cx="494" cy="306.2" r="9.5"/><circle cx="510" cy="306.2" r="9.5"/><circle cx="530" cy="306.2" r="9.5"/><circle cx="550" cy="306.2" r="9.5"/><circle cx="570" cy="306.2" r="9.5"/><circle cx="590" cy="306.2" r="9.5"/><circle cx="610" cy="306.2" r="9.5"/>
+<circle cx="502" cy="288.9" r="9.5"/><circle cx="520" cy="288.9" r="9.5"/><circle cx="540" cy="288.9" r="9.5"/><circle cx="560" cy="288.9" r="9.5"/><circle cx="580" cy="288.9" r="9.5"/><circle cx="600" cy="288.9" r="9.5"/>
+<circle cx="490" cy="271.6" r="9.5"/><circle cx="510" cy="271.6" r="9.5"/><circle cx="530" cy="271.6" r="9.5"/><circle cx="550" cy="271.6" r="9.5"/><circle cx="570" cy="271.6" r="9.5"/><circle cx="590" cy="271.6" r="9.5"/><circle cx="610" cy="271.6" r="9.5"/>
+<use href="#ro" xlink:href="#ro" y="254.3"/>
+<use href="#re" xlink:href="#re" y="237"/>
+<use href="#ro" xlink:href="#ro" y="219.7"/>
+<use href="#re" xlink:href="#re" y="202.4"/>
+<circle cx="444" cy="228" r="9.5"/><circle cx="430" cy="212" r="9.5"/><circle cx="410" cy="238" r="9.5"/><circle cx="382" cy="258" r="9.5"/><circle cx="448" cy="358" r="9.5"/>
+</g>
+<g fill="none" stroke="#4cbf74" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<path d="M470 410H610M480 392.7H600M470 375.4H610M480 358.1H600M490 340.8H610M502 323.5H600M494 306.2H610M502 288.9H600M490 271.6H610M480 254.3H600M470 237H610M480 219.7H600M470 202.4H610"/>
+<use href="#za" xlink:href="#za" y="392.7"/>
+<use href="#za" xlink:href="#za" y="358.1"/>
+<use href="#za" xlink:href="#za" y="219.7"/>
+<use href="#zb" xlink:href="#zb" y="375.4"/>
+<use href="#zb" xlink:href="#zb" y="237"/>
+<use href="#zb" xlink:href="#zb" y="202.4"/>
+<path d="M480 358.1 490 340.8 500 358.1 510 340.8 520 358.1 530 340.8 540 358.1 550 340.8 560 358.1 570 340.8 580 358.1 590 340.8 600 358.1 610 340.8M490 340.8 502 323.5 510 340.8 520 323.5 530 340.8 540 323.5 550 340.8 560 323.5 570 340.8 580 323.5 590 340.8 600 323.5 610 340.8M494 306.2 502 323.5 510 306.2 520 323.5 530 306.2 540 323.5 550 306.2 560 323.5 570 306.2 580 323.5 590 306.2 600 323.5 610 306.2M494 306.2 502 288.9 510 306.2 520 288.9 530 306.2 540 288.9 550 306.2 560 288.9 570 306.2 580 288.9 590 306.2 600 288.9 610 306.2M490 271.6 502 288.9 510 271.6 520 288.9 530 271.6 540 288.9 550 271.6 560 288.9 570 271.6 580 288.9 590 271.6 600 288.9 610 271.6M480 254.3 490 271.6 500 254.3 510 271.6 520 254.3 530 271.6 540 254.3 550 271.6 560 254.3 570 271.6 580 254.3 590 271.6 600 254.3 610 271.6"/>
+</g>
+<g fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+<path d="M530 306.2H550M520 323.5H540M520 288.9H540M510 340.8H530M510 271.6H530M470 375.4 480 358.1M480 254.3 470 237M500 358.1 510 340.8M510 271.6 500 254.3M530 306.2 520 323.5M530 306.2 520 288.9M590 410 600 392.7 610 410" stroke="#a6cf4f"/>
+<path d="M480 358.1 490 340.8M490 271.6 480 254.3M510 340.8 502 323.5M502 288.9 510 271.6M510 306.2H530M520 323.5 510 306.2 520 288.9M480 358.1H500M480 254.3H500" stroke="#e6c547"/>
+<path d="M502 323.5H520M502 288.9H520M490 340.8H510M490 271.6H510M502 323.5 510 306.2 502 288.9" stroke="#ec8b3e"/>
+<path d="M490 340.8 502 323.5 494 306.2 502 288.9 490 271.6M494 306.2H510M444 228 430 212" stroke="#e8504a"/>
+<path d="M480 358.1l-4-7M480 254.3l-4 7M494 306.2h-7M490 340.8h-7M490 271.6h-7M382 258l7 3M448 358l6-5M410 238l-7-4" stroke="#e8504a" stroke-width="1.6" opacity="0.8"/>
+</g>
+<g fill="none" stroke="#c9d1db" stroke-width="2" stroke-linecap="round" opacity="0.2">
+<path d="M448 240L454 255M417 245L428 256M391 262L404 268M454 350L459 342"/>
+</g>
+<circle cx="484" cy="304" r="36" fill="url(#flash)"/>
+<circle cx="442" cy="302" r="42" fill="url(#ball)" stroke="#6b7480" stroke-width="1.5"/>
+<ellipse cx="428" cy="286" rx="14" ry="9" fill="#ffffff" opacity="0.08" transform="rotate(-35 428 286)"/>
+<circle cx="414.2" cy="270.6" r="5" fill="none" stroke="#9aa3ad" stroke-width="2"/>
+<g fill="#8a9bb0">
+<circle cx="462" cy="256" r="2.5"/><circle cx="388" cy="286" r="2"/><circle cx="468" cy="350" r="2"/><circle cx="405" cy="262" r="1.8"/><circle cx="452" cy="212" r="2"/>
+</g>
+</svg>

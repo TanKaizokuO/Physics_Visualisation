@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 800 450" width="800" height="450">
+<title>Water: a dam break</title>
+<defs>
+<pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#ffffff" stroke-width="1"/></pattern>
+<pattern id="sph" width="9" height="9" patternUnits="userSpaceOnUse"><circle cx="4.5" cy="4.5" r="1.6" fill="#a8e6ff"/></pattern>
+<linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#151d27"/><stop offset="1" stop-color="#0f141b"/></linearGradient>
+<linearGradient id="deep" gradientUnits="userSpaceOnUse" x1="0" y1="160" x2="0" y2="404"><stop offset="0" stop-color="#339edb"/><stop offset="0.45" stop-color="#1d68b2"/><stop offset="1" stop-color="#0d458c"/></linearGradient>
+<linearGradient id="thin" gradientUnits="userSpaceOnUse" x1="280" y1="0" x2="620" y2="0"><stop offset="0" stop-color="#339edb" stop-opacity="0"/><stop offset="1" stop-color="#339edb" stop-opacity="0.65"/></linearGradient>
+<filter id="blur" filterUnits="userSpaceOnUse" x="0" y="0" width="800" height="450"><feGaussianBlur stdDeviation="3"/></filter>
+<path id="water" d="M66 404V160C120 162 170 185 230 235C290 285 360 330 440 356C500 374 548 380 574 386C596 391 606 398 610 404Z"/>
+<path id="surf" d="M66 160C120 162 170 185 230 235C290 285 360 330 440 356C500 374 548 380 574 386C596 391 606 398 610 404"/>
+</defs>
+<rect width="800" height="450" fill="#0c1016"/>
+<rect width="800" height="450" fill="url(#grid)" opacity="0.05"/>
+<rect x="60" y="40" width="680" height="368" fill="url(#glass)"/>
+<path d="M66 120H300V404" fill="none" stroke="#a8e6ff" stroke-width="1" stroke-dasharray="4 6" opacity="0.18"/>
+<use href="#water" xlink:href="#water" fill="url(#deep)"/>
+<use href="#water" xlink:href="#water" fill="url(#thin)"/>
+<use href="#water" xlink:href="#water" fill="url(#sph)" opacity="0.1"/>
+<g fill="none" stroke="#a8e6ff" stroke-linecap="round">
+<path d="M90 190C150 196 200 222 250 262C300 300 360 334 430 360" stroke-width="1.2" opacity="0.14"/>
+<path d="M120 240C180 250 240 290 300 320C360 348 420 368 500 380" stroke-width="1" opacity="0.08"/>
+<path d="M80 300C150 310 230 340 320 366" stroke-width="1" opacity="0.05"/>
+</g>
+<use href="#surf" xlink:href="#surf" fill="none" stroke="#a8e6ff" stroke-width="8" opacity="0.3" filter="url(#blur)"/>
+<use href="#surf" xlink:href="#surf" fill="none" stroke="#a8e6ff" stroke-width="2" stroke-linecap="round"/>
+<g fill="#f0faff">
+<circle cx="604" cy="398" r="4"/>
+<circle cx="597" cy="392" r="3.4"/>
+<circle cx="588" cy="389" r="3"/>
+<circle cx="611" cy="402" r="2.6"/>
+<circle cx="594" cy="399" r="2.8" opacity="0.85"/>
+<circle cx="578" cy="388" r="2.4" opacity="0.8"/>
+<circle cx="567" cy="385" r="2" opacity="0.7"/>
+<circle cx="582" cy="395" r="2" opacity="0.6"/>
+<circle cx="555" cy="383" r="1.7" opacity="0.6"/>
+<circle cx="541" cy="380" r="1.4" opacity="0.5"/>
+<circle cx="619" cy="403" r="2" opacity="0.9"/>
+<circle cx="627" cy="402" r="1.5" opacity="0.7"/>
+<circle cx="503" cy="371" r="1.3" opacity="0.5"/>
+<circle cx="470" cy="363" r="1.2" opacity="0.4"/>
+</g>
+<g fill="#a8e6ff">
+<circle cx="636" cy="394" r="2.5"/>
+<circle cx="652" cy="387" r="1.8" opacity="0.8"/>
+<circle cx="625" cy="381" r="2"/>
+<circle cx="611" cy="372" r="1.5" opacity="0.7"/>
+<circle cx="668" cy="398" r="1.4" opacity="0.6"/>
+<circle cx="548" cy="367" r="1.6" opacity="0.6"/>
+<circle cx="590" cy="370" r="1.3" opacity="0.5"/>
+</g>
+<path d="M62 40V408H738V40" fill="none" stroke="#968c80" stroke-width="4" stroke-linecap="round" stroke-dasharray="0 8"/>
+<path d="M748 70h6M748 130h6M748 190h6M748 250h6M748 310h6M748 370h6" stroke="#968c80" stroke-width="1" opacity="0.4"/>
+</svg>

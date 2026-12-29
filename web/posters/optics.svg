@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 800 450" width="800" height="450">
+<title>Optics: white light dispersed by a prism</title>
+<defs>
+<pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#ffffff" stroke-width="1"/></pattern>
+<filter id="glow" filterUnits="userSpaceOnUse" x="0" y="0" width="800" height="450"><feGaussianBlur stdDeviation="3"/></filter>
+<filter id="haze" filterUnits="userSpaceOnUse" x="0" y="0" width="800" height="450"><feGaussianBlur stdDeviation="9"/></filter>
+<linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cfeaff" stop-opacity="0.18"/><stop offset="1" stop-color="#5d93c4" stop-opacity="0.07"/></linearGradient>
+<linearGradient id="fan" gradientUnits="userSpaceOnUse" x1="760" y1="298" x2="722" y2="397">
+<stop offset="0" stop-color="#ff4a3d"/><stop offset="0.17" stop-color="#ff9a2e"/><stop offset="0.33" stop-color="#ffe14a"/><stop offset="0.5" stop-color="#5ce65c"/><stop offset="0.67" stop-color="#3fe0f0"/><stop offset="0.83" stop-color="#4a7dff"/><stop offset="1" stop-color="#a05cff"/>
+</linearGradient>
+<linearGradient id="beam" gradientUnits="userSpaceOnUse" x1="0" y1="351" x2="331" y2="240"><stop offset="0" stop-color="#ffffff" stop-opacity="0.3"/><stop offset="1" stop-color="#ffffff"/></linearGradient>
+<g id="rays">
+<path d="M466.9 236L800 306.8" stroke="#ff4a3d"/>
+<path d="M467.9 237.7L800 326.7" stroke="#ff9a2e"/>
+<path d="M468.8 239.3L800 346.9" stroke="#ffe14a"/>
+<path d="M469.8 241L800 367.8" stroke="#5ce65c"/>
+<path d="M470.8 242.7L800 389.3" stroke="#3fe0f0"/>
+<path d="M471.7 244.3L800 411.6" stroke="#4a7dff"/>
+<path d="M472.7 246L800 435" stroke="#a05cff"/>
+</g>
+<path id="wedge" d="M330.8 240L466.9 236L472.7 246Z"/>
+<path id="fanp" d="M466.9 236L800 306.8V435L472.7 246Z"/>
+</defs>
+<rect width="800" height="450" fill="#0b0e12"/>
+<rect width="800" height="450" fill="url(#grid)" opacity="0.05"/>
+<path d="M230 328.5H570" stroke="#8a9bb0" stroke-width="1" opacity="0.25"/>
+<use href="#fanp" xlink:href="#fanp" fill="url(#fan)" opacity="0.14"/>
+<use href="#fanp" xlink:href="#fanp" fill="url(#fan)" opacity="0.2" filter="url(#haze)"/>
+<use href="#rays" xlink:href="#rays" fill="none" stroke-width="6" opacity="0.5" filter="url(#glow)"/>
+<use href="#rays" xlink:href="#rays" fill="none" stroke-width="1.6" stroke-linecap="round"/>
+<path d="M0 351.3L330.8 240" stroke="#ffffff" stroke-width="9" opacity="0.25" filter="url(#glow)"/>
+<path d="M0 351.3L330.8 240" stroke="url(#beam)" stroke-width="2.6"/>
+<path d="M330.8 240L282.3 0" stroke="#ffffff" stroke-width="1.2" opacity="0.12"/>
+<path d="M400 120L520 328H280Z" fill="url(#glass)"/>
+<use href="#wedge" xlink:href="#wedge" fill="#ffffff" opacity="0.35" filter="url(#glow)"/>
+<use href="#wedge" xlink:href="#wedge" fill="#f4f8ff" opacity="0.7"/>
+<path d="M400 120L520 328H280Z" fill="none" stroke="#d6ecfa" stroke-width="1.6" stroke-linejoin="round" opacity="0.9"/>
+<path d="M398 136L294 316" stroke="#ffffff" stroke-width="1" opacity="0.12"/>
+<path d="M300 320H500" stroke="#ffffff" stroke-width="1" opacity="0.06"/>
+<circle cx="330.8" cy="240" r="6" fill="#ffffff" opacity="0.6" filter="url(#glow)"/>
+<circle cx="469.8" cy="241" r="7" fill="#ffffff" opacity="0.5" filter="url(#glow)"/>
+</svg>
