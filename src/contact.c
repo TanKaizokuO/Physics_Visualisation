@@ -159,7 +159,7 @@ static void add_contact(PeWorld *w, int a, int b, float nx, float ny, float k)
     c->tangentMass = 1.0f / (im + ra * ra * A->invInertia + rb * rb * B->invInertia);
     c->friction = sqrtf(ma->friction * mb->friction);
     c->approach = approach;
-    c->surface = 0;
+    c->surface = a >= PE_FIRST_SEGMENT ? pe__belt_surface(w, a - PE_FIRST_SEGMENT, nx, ny) : 0;
     c->total = 0;
     c->jn = 0;
     c->jt = 0;
