@@ -20,6 +20,9 @@
 #define PE_MAX_LINKS 4096
 #define PE_MAX_HITS 4096
 #define PE_MAX_MATERIALS 16
+#define PE_MAX_ATTRACTORS 16
+#define PE_MAX_ZONES 16
+#define PE_MAX_MOTORS 256
 #define PE_CACHE_BITS 17
 #define PE_CACHE_SIZE (1 << PE_CACHE_BITS)
 
@@ -108,6 +111,35 @@ typedef struct PeRayHit {
     float x, y, nx, ny, fraction;
 } PeRayHit;
 
+/* ---- extra forces (src/forces.c) ---- */
+
+/* Pulls every awake body with acceleration strength / distance^2, softened
+ * inside `softening` metres. Negative strength repels. */
+typedef struct PeAttractor {
+    float x, y;      /* ignored when attached to a body */
+    float strength;  /* m^3/s^2 */
+    float softening; /* m, at least PE_MIN_RADIUS */
+    PeId body;       /* 0 = fixed point; else the body feels the reaction */
+} PeAttractor;
+
+typedef enum PeZoneKind {
+    PE_ZONE_WIND, /* drags bodies whose centre is inside towards (vx, vy) */
+    PE_ZONE_FLUID /* buoyancy and drag; y1 is the surface */
+} PeZoneKind;
+
+typedef struct PeZone {
+    PeZoneKind kind;
+    float x0, y0, x1, y1;
+    float vx, vy;  /* wind, or current in the fluid */
+    float drag;    /* 1/s */
+    float density; /* fluid only, kg/m^2, same scale as materials */
+} PeZone;
+
+typedef struct PeMotor {
+    PeId body;
+    float spin, maxTorque; /* rad/s, newton metres */
+} PeMotor;
+
 typedef struct PeStats {
     int contacts, sleepingContacts, awake;
     int droppedContacts; /* contacts lost because the array was full */
@@ -155,6 +187,18 @@ typedef struct PeWorld {
     int materialCount;
     PeSegment segment[PE_MAX_SEGMENTS];
     PeLink link[PE_MAX_LINKS];
+
+    /* Extra forces. Change them only through the functions below, which wake
+     * whatever is affected. */
+    int attractorSlots, zoneSlots, motorCount;
+    PeAttractor attractor[PE_MAX_ATTRACTORS];
+    bool attractorOn[PE_MAX_ATTRACTORS], zoneOn[PE_MAX_ZONES];
+    /* reaction acceleration of an attached body; source position at last wake */
+    struct { float ax, ay, x, y; } pull[PE_MAX_ATTRACTORS];
+    PeZone zone[PE_MAX_ZONES];
+    PeMotor motor[PE_MAX_MOTORS];
+    float belt[PE_MAX_SEGMENTS];
+    float pushX[PE_MAX_BODIES], pushY[PE_MAX_BODIES]; /* scratch for sleeping */
 
     /* Uniform grid, rebuilt by counting sort */
     int cols, rows;
@@ -217,5 +261,20 @@ void pe_explode(PeWorld *w, float x, float y, float r, float speed);
 bool pe_drag_begin(PeWorld *w, PeId id, float tx, float ty);
 void pe_drag_move(PeWorld *w, float tx, float ty);
 void pe_drag_end(PeWorld *w); /* the body keeps its velocity: a throw */
+
+/* Attractors and zones return an index, or -1 if full or invalid. An attractor
+ * goes away with the body it is attached to. */
+int pe_add_attractor(PeWorld *w, const PeAttractor *a);
+bool pe_set_attractor(PeWorld *w, int index, const PeAttractor *a);
+bool pe_remove_attractor(PeWorld *w, int index);
+int pe_add_zone(PeWorld *w, const PeZone *z);
+bool pe_set_zone(PeWorld *w, int index, const PeZone *z);
+bool pe_remove_zone(PeWorld *w, int index);
+/* Turns a body towards `spin` using at most maxTorque; maxTorque <= 0 removes
+ * the motor. False if the handle is stale or there are too many motors. */
+bool pe_set_motor(PeWorld *w, PeId body, float spin, float maxTorque);
+/* Conveyor: the segment's surface moves at `speed` m/s from a towards b, so
+ * things are carried that way whichever side they touch. */
+bool pe_set_belt(PeWorld *w, int segment, float speed);
 
 #endif

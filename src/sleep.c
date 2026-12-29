@@ -161,8 +161,10 @@ void pe__sleep_update(PeWorld *w)
         else if (w->restSteps[i] < REST_STEPS) w->restSteps[i]++;
     }
     if (w->drag.active) w->restSteps[w->drag.slot] = 0;
+    pe__forces_rest(w);
 
     if (w->stepCount % SLEEP_PERIOD == 0) put_islands_to_sleep(w);
+    pe__forces_wake(w);
 
     /* A sleeping pile that is being leaned on hard has to respond. */
     float h = PE_DT / (float)pe_clampi(w->substeps, 1, 16);

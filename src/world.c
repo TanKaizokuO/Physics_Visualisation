@@ -95,6 +95,7 @@ bool pe_destroy(PeWorld *w, PeId id)
 {
     int slot = pe__slot(w, id);
     if (slot < 0) return false;
+    pe__forces_destroy(w, slot);
     /* Anything resting on this body has to notice that it is gone. */
     pe__flag_wake(w, slot);
     pe__wake_flagged(w);
@@ -170,6 +171,7 @@ int pe_add_segment(PeWorld *w, float ax, float ay, float bx, float by, uint8_t m
     if (i == PE_MAX_SEGMENTS) return -1;
     if (i == w->segmentCount) w->segmentCount++;
     w->segment[i] = (PeSegment){ax, ay, bx, by, true};
+    w->belt[i] = 0;
     w->material[PE_FIRST_SEGMENT + i] = material < w->materialCount ? material : 0;
     pe_wake_all(w);
     return i;

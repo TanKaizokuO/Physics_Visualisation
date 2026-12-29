@@ -4,7 +4,7 @@
 
 #include "pe.h"
 
-enum { PE_ALIVE = 1, PE_ASLEEP = 2, PE_FRESH = 4 };
+enum { PE_ALIVE = 1, PE_ASLEEP = 2, PE_FRESH = 4, PE_BLOCKED = 8 };
 
 #define PE_SKIN 0.02f      /* contacts are kept within this gap */
 #define PE_PAIR_REACH 0.2f /* most prediction distance for a pair in one step */
@@ -39,6 +39,10 @@ void pe__solve(PeWorld *w);
 
 /* forces.c: runs once per substep, after gravity and before the solve */
 void pe__apply_forces(PeWorld *w, float h);
+void pe__forces_rest(PeWorld *w); /* before looking for islands to put to sleep */
+void pe__forces_wake(PeWorld *w); /* after it: flags sleepers that should move */
+void pe__forces_destroy(PeWorld *w, int slot);
+float pe__belt_surface(const PeWorld *w, int segment, float nx, float ny);
 
 /* sleep.c */
 void pe__flag_wake(PeWorld *w, int slot);
