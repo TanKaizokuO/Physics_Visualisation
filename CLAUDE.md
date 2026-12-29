@@ -50,34 +50,43 @@ physics checks and its own `main`. Include paths: `-Ishared -Idemos/<name>` plus
 demo name):
 
 ```make
+# Comments go on their own lines: in Make, a comment after a value leaves trailing spaces in it.
+# Engine: fluid, circles or none.
 DEMOS += water
-water_ENGINE    := fluid        # fluid, circles or none
-water_EXTRA_SRC :=              # sources outside demos/water, e.g. engines/circles/demo/scenes.c
-water_CFLAGS    :=              # extra flags for the demo's own files, both builds
-water_VARIANTS  := low medium high   # optional; one build of everything per variant
-water_VARIANT_FLAGS_low    := -DFLUID_LEVEL=0   # applied to the engine, the demo and its tests
+water_ENGINE := fluid
+# Sources outside demos/water, e.g. engines/circles/demo/scenes.c
+water_EXTRA_SRC :=
+# Extra flags for the demo's own files, both builds
+water_CFLAGS :=
+# Optional: one build of everything per variant; flags apply to the engine, the demo and its tests
+water_VARIANTS := low medium high
+water_VARIANT_FLAGS_low := -DFLUID_LEVEL=0
 water_VARIANT_FLAGS_medium := -DFLUID_LEVEL=1
-water_VARIANT_FLAGS_high   := -DFLUID_LEVEL=2
-water_MEMORY_MB := 32           # fixed WebAssembly memory (MEM-1); must hold the whole state
+water_VARIANT_FLAGS_high := -DFLUID_LEVEL=2
+# Fixed WebAssembly memory in MB (MEM-1); must hold the whole state
+water_MEMORY_MB := 32
 ```
 
 **`engines/<e>/engine.mk`** (paths relative to the repo root):
 
 ```make
-fluid_SRC            := engines/fluid/src/pool.c ...   # physics only, never main.c or render.c
-fluid_INC            := -Iengines/fluid/src
-fluid_CFLAGS         :=        # both builds
-fluid_CFLAGS_NATIVE  := -march=native
-fluid_CFLAGS_WEB     := -msimd128 -mavx2 -mfma -DFLUID_NO_THREADS
-fluid_LDLIBS_NATIVE  := -lm -lpthread
+# Physics only, never main.c or render.c
+fluid_SRC := engines/fluid/src/pool.c ...
+fluid_INC := -Iengines/fluid/src
+fluid_CFLAGS :=
+fluid_CFLAGS_NATIVE := -march=native
+fluid_CFLAGS_WEB := -msimd128 -mavx2 -mfma -DFLUID_NO_THREADS
+fluid_LDLIBS_NATIVE := -lm -lpthread
 ```
+
+The root Makefile wraps every value from these files in `$(strip ...)`.
 
 **Outputs.** Native: `build/native/<demo>[-<variant>]` (viewer) and `build/native/test-<demo>[-<variant>]`.
 Web: `dist/demos/<demo>[-<variant>].mjs` and `.wasm`, plus test builds in `build/web/`.
 
 **WebAssembly modules** are Emscripten ES modules built with
 `-sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createDemo -sENVIRONMENT=web,worker,node
--sALLOW_MEMORY_GROWTH=0 -sINITIAL_MEMORY=<MB> -sSTACK_SIZE=262144 -sFILESYSTEM=0
+-sALLOW_MEMORY_GROWTH=0 -sINITIAL_MEMORY=<MB> -sSTACK_SIZE=262144 -sFILESYSTEM=0 -sDYNAMIC_EXECUTION=0
 -sEXPORTED_FUNCTIONS=_demo_abi,_demo_info,_demo_init,_demo_advance,_demo_pointer,_demo_set_param,_demo_get_param,_demo_action,_demo_frame
 -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP32,HEAPF32,UTF8ToString`. The page imports the `.mjs`, calls
 `await createDemo({ locateFile: () => wasmUrl })`, then uses `module._demo_*` and `module.HEAPF32`.

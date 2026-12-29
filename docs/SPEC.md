@@ -4,10 +4,18 @@ Two C physics engines, plus new demos, running live on one public website.
 
 | | |
 |---|---|
-| Status | Draft 1, 30 December 2026. Nothing in it has been built. |
+| Status | Draft 2, 30 December 2026. Code for every phase written on the night of 30 December; nothing has been tested yet. |
 | Based on | The six-phase plan, and a read of both engines as they stood on 30 December 2026 at 01:41 IST |
 | Readers | The owner, and the agents who will build it |
-| Moves to | `physics-lab/docs/SPEC.md` once that repo exists |
+| Lives in | `Physics_Engines_Demo/docs/SPEC.md` |
+
+**Owner decisions, 30 December 2026.** These override the text below where they differ:
+
+- **One repo**, `Physics_Engines_Demo`, public under `TanKaizokuO`. The engines are plain folders in `engines/`, not submodules pinned to tags, so the "engine repo" and "submodule" wording below means those folders. Engine changes (6.4) are made there directly. The circle engine keeps its git history; the fluid engine had none.
+- **MIT license** for everything (section 14, decision 1).
+- **Cloudflare Workers Static Assets** for hosting (decision 3).
+- **Cloth** uses its own small XPBD solver instead of the circle engine's ropes. The stretch trial in 10.3 could not be run first, and impulse ropes with 4 substeps usually stretch too much under a 25-node load.
+- By the time Phase 0 started, both open circle-engine branches had been merged on `main` (`6071d58`, `69ad971`), so ENG-1 to ENG-5 are already met.
 
 **How to read this.** *Must* is a requirement and *should* is a strong default. Requirements have IDs such as `WEB-4`, so tasks and pull requests can refer to them. Numbers marked **(estimate)** are planning figures that have not been measured. Numbers marked **(target)** are goals. Every other number comes from the repos, from arithmetic shown here, or from the linked documentation.
 

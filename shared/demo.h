@@ -5,8 +5,10 @@
  * defines exactly these nine functions and nothing else that the page calls.
  *
  * Coordinates are world units (metres, or grid cells for grid demos), with y
- * pointing up. The page maps the frame's `view` rectangle onto the canvas,
- * keeping the aspect ratio.
+ * pointing up. Radii and line widths are world units too (the page draws at
+ * least one device pixel); angles are radians, counter-clockwise from +x.
+ * The page maps the frame's `view` rectangle onto the canvas, keeping the
+ * aspect ratio.
  *
  * Changing anything in this file means bumping DEMO_ABI and updating every
  * demo, the native viewer (native/viewer.c) and the page (web/js/abi.js) in

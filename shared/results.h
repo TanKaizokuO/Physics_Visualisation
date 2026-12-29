@@ -6,7 +6,9 @@
  * ever typed by hand.
  *
  * The output folder is $RESULTS_DIR, or "results" if it is not set. The build
- * passes -DDEMO_BUILD_KIND="native" or "wasm", and -DDEMO_COMMIT="<sha>".
+ * passes -DDEMO_BUILD_KIND="native" or "wasm", -DDEMO_COMMIT="<sha>", and for
+ * variant builds -DDEMO_VARIANT="medium", which makes the file
+ * results/<demo>-<variant>-<build>.json.
  * Only tests include this file; demo builds never do. */
 #ifndef DEMO_RESULTS_H
 #define DEMO_RESULTS_H
@@ -48,7 +50,12 @@ static struct {
 static RESULTS_UNUSED void results_begin(const char *demo)
 {
     memset(&results_state, 0, sizeof results_state);
+#ifdef DEMO_VARIANT
+    /* Variant builds (the water quality levels) write results/<demo>-<variant>-<build>.json. */
+    snprintf(results_state.demo, sizeof results_state.demo, "%s-%s", demo, DEMO_VARIANT);
+#else
     snprintf(results_state.demo, sizeof results_state.demo, "%s", demo);
+#endif
 }
 
 /* Record one check. `error` is whatever the check compares with `tolerance`
@@ -88,7 +95,7 @@ static RESULTS_UNUSED void results_json_string(FILE *f, const char *s)
 
 static RESULTS_UNUSED void results_json_number(FILE *f, double v)
 {
-    if (isfinite(v)) fprintf(f, "%.9g", v);
+    if (isfinite(v)) fprintf(f, "%.17g", v); /* exact: hash halves need 10 digits */
     else fputs("null", f);
 }
 
