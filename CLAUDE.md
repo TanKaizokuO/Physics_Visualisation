@@ -5,6 +5,7 @@ C11, no dependencies. raylib is used only by `demo/`; nothing in `src/` may incl
 - Build and run every test, normal and sanitized: `./check.sh`
 - Benchmarks: `taskset -c 0 ./build/bench` (cpu 0 is a performance core here)
 - Demo: `cmake -S . -B build-demo -G Ninja -DPE_DEMO=ON && cmake --build build-demo && ./build-demo/demo`
+- Demo logic without a window: `./build-demo/demo --selftest`; a picture: `--shot SCENE FRAMES FILE [speed|pressure]`
 
 Rules that are easy to break:
 
