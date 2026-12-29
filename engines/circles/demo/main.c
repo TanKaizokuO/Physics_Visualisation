@@ -1,6 +1,6 @@
 /* raylib front end: a window, the mouse, and a few scenes. All physics is in pe.
- * This file turns input into calls; see demo.h for the other files. */
-#include "demo.h"
+ * This file turns input into calls; see pe_demo.h for the other files. */
+#include "pe_demo.h"
 #include "raylib.h"
 
 #include <math.h>
@@ -13,16 +13,18 @@ static Controls controls;
 
 static void load(int scene)
 {
-    scene_load(&w, scene);
+    /* A fixed seed: every scene starts the same way each time it is loaded. */
+    SceneConfig cfg = scene_native(1);
+    scene_load(&w, scene, &cfg);
     controls_scene(&controls, &w);
-    view_reset();
+    track_reset();
 }
 
 static void step(float *avgMs)
 {
-    view_before_step(&w);
+    track_before_step(&w);
     pe_step(&w);
-    view_after_step(&w);
+    track_after_step(&w);
     *avgMs += (w.stats.totalMs - *avgMs) * 0.05f;
 }
 
@@ -66,7 +68,7 @@ int main(int argc, char **argv)
         if (IsKeyPressed(KEY_SPACE)) {
             paused = !paused;
             if (!paused) { /* carry on from the picture that is on screen */
-                view_before_step(&w);
+                track_before_step(&w);
                 owed = 0;
             }
         }

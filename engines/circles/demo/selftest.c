@@ -1,5 +1,5 @@
 /* `demo --selftest`: drive the controls and the blending without a window. */
-#include "demo.h"
+#include "pe_demo.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -38,17 +38,18 @@ static void drag(Controls *c, float x0, float y0, float x1, float y1, bool loose
 
 static void step(void)
 {
-    view_before_step(&w);
+    track_before_step(&w);
     pe_step(&w);
-    view_after_step(&w);
+    track_after_step(&w);
 }
 
 int selftest(void)
 {
     static Controls c;
-    scene_load(&w, 4); /* empty */
+    SceneConfig cfg = scene_native(1);
+    scene_load(&w, SCENE_EMPTY, &cfg);
     controls_scene(&c, &w);
-    view_reset();
+    track_reset();
 
     tool_select(&c, &w, TOOL_WALL);
     drag(&c, 10, 10, 10, 10, false);
@@ -82,25 +83,25 @@ int selftest(void)
     step();
     int slot = 0;
     while (!pe_id_at(&w, slot)) slot++;
-    view_before_step(&w);
+    track_before_step(&w);
     float before = w.body[slot].y;
     pe_step(&w);
-    view_after_step(&w);
-    view_position(&w, slot, 0.5f, &x, &y, &a);
+    track_after_step(&w);
+    track_position(&w, slot, 0.5f, &x, &y, &a);
     CHECK(fabsf(y - (before + w.body[slot].y) / 2) < 1e-5f && y != w.body[slot].y);
     pe_destroy(&w, pe_id_at(&w, slot));
     PeBodyDef d = pe_body_def(50, 20, 0.15f);
     PeId id = pe_spawn(&w, &d);
     CHECK((int)(id & 0xFFFF) == slot);
-    view_position(&w, slot, 0.0f, &x, &y, &a);
+    track_position(&w, slot, 0.0f, &x, &y, &a);
     CHECK(x == 50 && y == 20);
 
-    scene_load(&w, 4); /* same handles again after a reload */
+    scene_load(&w, SCENE_EMPTY, &cfg); /* same handles again after a reload */
     controls_scene(&c, &w);
-    view_reset();
+    track_reset();
     d = pe_body_def(5, 5, 0.15f);
     pe_spawn(&w, &d);
-    view_position(&w, 0, 0.0f, &x, &y, &a);
+    track_position(&w, 0, 0.0f, &x, &y, &a);
     CHECK(x == 5 && y == 5);
 
     /* pressure: a resting circle on top of another; sleepers keep their value */
@@ -110,10 +111,10 @@ int selftest(void)
     pe_spawn(&w, &d);
     for (int i = 0; i < 200; i++) step();
     CHECK(pe_is_asleep(&w, low));
-    CHECK(view_pressure((int)(low & 0xFFFF)) > 0);
-    float kept = view_pressure((int)(low & 0xFFFF));
+    CHECK(track_pressure((int)(low & 0xFFFF)) > 0);
+    float kept = track_pressure((int)(low & 0xFFFF));
     step();
-    CHECK(view_pressure((int)(low & 0xFFFF)) == kept);
+    CHECK(track_pressure((int)(low & 0xFFFF)) == kept);
 
     /* gravity and materials */
     gravity_change(&c, &w, 1.5707963f, 0);

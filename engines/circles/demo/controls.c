@@ -1,10 +1,14 @@
-/* Tools, gravity and materials. Nothing here reads the mouse or keyboard, so
- * selftest.c can drive it. */
-#include "demo.h"
+/* Tools, gravity and materials. Nothing here reads the mouse or keyboard, so selftest.c and
+ * the web adapter (demos/circles) can drive it. */
+#include "pe_demo.h"
 
 #include <math.h>
 
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/* sqrtf rather than hypotf: C libraries may round hypotf differently, and ropes and walls
+ * laid in the browser must land exactly where the native build puts them. */
+static float len2d(float x, float y) { return sqrtf(x * x + y * y); }
 
 void controls_scene(Controls *c, const PeWorld *w)
 {
@@ -32,7 +36,7 @@ void snap_point(const PeWorld *w, float *x, float *y)
         if (!s->active) continue;
         for (int end = 0; end < 2; end++) {
             float ex = end ? s->bx : s->ax, ey = end ? s->by : s->ay;
-            float d = hypotf(ex - px, ey - py);
+            float d = len2d(ex - px, ey - py);
             if (d < best) {
                 best = d;
                 *x = ex;
@@ -42,13 +46,13 @@ void snap_point(const PeWorld *w, float *x, float *y)
     }
 }
 
-int rope_plan(float x0, float y0, float x1, float y1, float *xs, float *ys)
+int rope_plan(const PeWorld *w, float x0, float y0, float x1, float y1, float *xs, float *ys)
 {
-    x0 = clampf(x0, ROPE_RADIUS, WORLD_W - ROPE_RADIUS);
-    x1 = clampf(x1, ROPE_RADIUS, WORLD_W - ROPE_RADIUS);
-    y0 = clampf(y0, ROPE_RADIUS, WORLD_H - ROPE_RADIUS);
-    y1 = clampf(y1, ROPE_RADIUS, WORLD_H - ROPE_RADIUS);
-    float len = hypotf(x1 - x0, y1 - y0);
+    x0 = clampf(x0, ROPE_RADIUS, w->width - ROPE_RADIUS);
+    x1 = clampf(x1, ROPE_RADIUS, w->width - ROPE_RADIUS);
+    y0 = clampf(y0, ROPE_RADIUS, w->height - ROPE_RADIUS);
+    y1 = clampf(y1, ROPE_RADIUS, w->height - ROPE_RADIUS);
+    float len = len2d(x1 - x0, y1 - y0);
     int n = (int)(len / ROPE_STEP + 0.001f);
     if (n < MIN_ROPE) return 0;
     if (n > MAX_ROPE) n = MAX_ROPE;
@@ -62,15 +66,15 @@ int rope_plan(float x0, float y0, float x1, float y1, float *xs, float *ys)
 static void lay_rope(PeWorld *w, float x0, float y0, float x1, float y1, bool loose)
 {
     float xs[MAX_ROPE], ys[MAX_ROPE];
-    int n = rope_plan(x0, y0, x1, y1, xs, ys);
+    int n = rope_plan(w, x0, y0, x1, y1, xs, ys);
     PeId prev = 0;
     for (int i = 0; i < n; i++) {
         PeBodyDef d = pe_body_def(xs[i], ys[i], ROPE_RADIUS);
         PeId b = pe_spawn(w, &d);
         if (!b) return;
         PeLinkDef l = {.a = prev, .b = b, .length = ROPE_STEP,
-                       .anchorX = clampf(x0, ROPE_RADIUS, WORLD_W - ROPE_RADIUS),
-                       .anchorY = clampf(y0, ROPE_RADIUS, WORLD_H - ROPE_RADIUS)};
+                       .anchorX = clampf(x0, ROPE_RADIUS, w->width - ROPE_RADIUS),
+                       .anchorY = clampf(y0, ROPE_RADIUS, w->height - ROPE_RADIUS)};
         if ((prev || !loose) && !pe_add_link(w, &l)) { /* out of links */
             pe_destroy(w, b);
             return;
@@ -79,11 +83,32 @@ static void lay_rope(PeWorld *w, float x0, float y0, float x1, float y1, bool lo
     }
 }
 
-static float segment_distance(const PeSegment *s, float x, float y)
+float segment_distance(const PeSegment *s, float x, float y)
 {
     float ex = s->bx - s->ax, ey = s->by - s->ay;
     float u = clampf(((x - s->ax) * ex + (y - s->ay) * ey) / (ex * ex + ey * ey), 0, 1);
-    return hypotf(x - s->ax - ex * u, y - s->ay - ey * u);
+    return len2d(x - s->ax - ex * u, y - s->ay - ey * u);
+}
+
+PeId pick_near(PeWorld *w, float x, float y, float reach)
+{
+    PeId id = pe_pick(w, x, y);
+    if (id || !(reach > 0)) return id;
+    /* Nothing under the point: the circle whose edge is nearest, within reach. Ties go to
+     * the first found, and the query's order is fixed, so the choice repeats. */
+    PeId found[64];
+    int n = pe_query_circle(w, x, y, reach, found, 64);
+    float best = INFINITY;
+    for (int i = 0; i < n; i++) {
+        const PeBody *b = pe_get(w, found[i]);
+        if (!b) continue;
+        float gap = len2d(b->x - x, b->y - y) - b->radius;
+        if (gap < best) {
+            best = gap;
+            id = found[i];
+        }
+    }
+    return id;
 }
 
 static void erase_at(PeWorld *w, float x, float y)
@@ -113,7 +138,7 @@ void tool_press(Controls *c, PeWorld *w, float x, float y)
     c->x0 = c->x = x;
     c->y0 = c->y = y;
     if (c->tool == TOOL_HAND) {
-        PeId id = pe_pick(w, x, y);
+        PeId id = pick_near(w, x, y, c->pickRadius);
         if (id) pe_drag_begin(w, id, x, y);
     } else if (c->tool == TOOL_ERASE) {
         erase_at(w, x, y);
@@ -128,7 +153,7 @@ void tool_move(Controls *c, PeWorld *w, float x, float y)
     } else if (c->tool == TOOL_ERASE) {
         /* Cover the whole stroke, however fast the mouse moved. */
         float dx = x - c->x, dy = y - c->y;
-        int steps = (int)(hypotf(dx, dy) / ERASE_RADIUS) + 1;
+        int steps = (int)(len2d(dx, dy) / ERASE_RADIUS) + 1;
         for (int i = 1; i <= steps; i++)
             erase_at(w, c->x + dx * (float)i / (float)steps, c->y + dy * (float)i / (float)steps);
     }
@@ -147,7 +172,7 @@ void tool_release(Controls *c, PeWorld *w, bool loose)
         snap_point(w, &ax, &ay);
         snap_point(w, &bx, &by);
         /* Test the drag itself too: snapping must not turn a click into a wall. */
-        if (hypotf(c->x - c->x0, c->y - c->y0) >= MIN_WALL && hypotf(bx - ax, by - ay) >= MIN_WALL)
+        if (len2d(c->x - c->x0, c->y - c->y0) >= MIN_WALL && len2d(bx - ax, by - ay) >= MIN_WALL)
             pe_add_segment(w, ax, ay, bx, by, 0);
     } else if (c->tool == TOOL_ROPE) {
         lay_rope(w, c->x0, c->y0, c->x, c->y, loose);
@@ -166,6 +191,13 @@ void gravity_change(Controls *c, PeWorld *w, float dAngle, float dSize)
 {
     c->gravAngle = remainderf(c->gravAngle + dAngle, 6.2831853f);
     c->gravSize = clampf(c->gravSize + dSize, 0, 30);
+    apply_gravity(c, w);
+}
+
+void gravity_set(Controls *c, PeWorld *w, float size, float angle)
+{
+    c->gravAngle = remainderf(angle, 6.2831853f);
+    c->gravSize = clampf(size, 0, 30);
     apply_gravity(c, w);
 }
 
@@ -189,6 +221,14 @@ void material_change(Controls *c, PeWorld *w, float dBounce, float dFriction)
 {
     c->bounce = clampf(c->bounce + dBounce, -1, 1);
     c->friction = clampf(c->friction + dFriction, -1, 1);
+    apply_materials(c, w);
+}
+
+void material_set(Controls *c, PeWorld *w, float bounce, float friction)
+{
+    /* Wider than material_change's steps allow, so that friction can reach 2 from any base. */
+    c->bounce = clampf(bounce, -1, 1);
+    c->friction = clampf(friction, -2, 2);
     apply_materials(c, w);
 }
 

@@ -1,6 +1,6 @@
-/* Drawing, and the little state it needs: last step's positions for smooth
- * motion, and each circle's pressure. */
-#include "demo.h"
+/* Drawing. The state it needs besides the world (last step's positions, pressures) is in
+ * track.c, which the web adapter shares. */
+#include "pe_demo.h"
 #include "raylib.h"
 
 #include <math.h>
@@ -8,76 +8,9 @@
 #include <string.h>
 
 #define TOP 40          /* pixels kept above the world for the status line */
-#define FAST 10.0f      /* m/s at the red end of the speed scale */
-#define MIN_SCALE 5.0f  /* newtons; lowest top of the pressure scale */
-
-static PeId prevId[PE_MAX_BODIES];
-static float prevX[PE_MAX_BODIES], prevY[PE_MAX_BODIES], prevAngle[PE_MAX_BODIES];
-static float pressure[PE_MAX_BODIES];
-static PeId pressureId[PE_MAX_BODIES];
-static float pressureScale = MIN_SCALE;
 
 static Texture2D disc;
 static float scale = 1, offX, offY;
-
-/* ---- state (no drawing) ---- */
-
-void view_reset(void)
-{
-    /* A new scene reuses the same handles, so they all have to be forgotten. */
-    memset(prevId, 0, sizeof prevId);
-    memset(pressureId, 0, sizeof pressureId);
-    memset(pressure, 0, sizeof pressure);
-    pressureScale = MIN_SCALE;
-}
-
-void view_before_step(const PeWorld *w)
-{
-    for (int i = 0; i < w->slotCount; i++) {
-        prevId[i] = pe_id_at(w, i);
-        prevX[i] = w->body[i].x;
-        prevY[i] = w->body[i].y;
-        prevAngle[i] = w->angle[i];
-    }
-}
-
-void view_position(const PeWorld *w, int slot, float alpha, float *x, float *y, float *angle)
-{
-    *x = w->body[slot].x;
-    *y = w->body[slot].y;
-    *angle = w->angle[slot];
-    if (prevId[slot] == 0 || prevId[slot] != pe_id_at(w, slot)) return; /* new here */
-    *x = prevX[slot] + (*x - prevX[slot]) * alpha;
-    *y = prevY[slot] + (*y - prevY[slot]) * alpha;
-    *angle = prevAngle[slot] + (*angle - prevAngle[slot]) * alpha;
-}
-
-void view_after_step(const PeWorld *w)
-{
-    /* Sleepers have no live contacts, so they keep the value they had. */
-    for (int i = 0; i < w->slotCount; i++) {
-        PeId id = pe_id_at(w, i);
-        if (pressureId[i] != id || !pe_is_asleep(w, id)) pressure[i] = 0;
-        pressureId[i] = id;
-    }
-    /* jn is the impulse of one substep */
-    int substeps = w->substeps < 1 ? 1 : w->substeps > 16 ? 16 : w->substeps;
-    float perSecond = (float)substeps / PE_DT;
-    for (int i = 0; i < w->contactCount; i++) {
-        const PeContact *c = &w->contact[i];
-        if (c->a < PE_MAX_BODIES && !pe_is_asleep(w, pe_id_at(w, c->a))) pressure[c->a] += c->jn * perSecond;
-        if (!pe_is_asleep(w, pe_id_at(w, c->b))) pressure[c->b] += c->jn * perSecond;
-    }
-    float top = MIN_SCALE;
-    for (int i = 0; i < w->slotCount; i++)
-        if (pressure[i] > top) top = pressure[i];
-    pressureScale += (top - pressureScale) * 0.05f;
-}
-
-float view_pressure(int slot)
-{
-    return pressure[slot];
-}
 
 /* ---- window ---- */
 
@@ -146,9 +79,9 @@ static Color ramp(ColourMode mode, float t)
 static Color body_color(const PeWorld *w, int slot, ColourMode mode)
 {
     const PeBody *b = &w->body[slot];
-    if (mode == COLOUR_SPEED) return ramp(mode, hypotf(b->vx, b->vy) / FAST);
+    if (mode == COLOUR_SPEED) return ramp(mode, hypotf(b->vx, b->vy) / SPEED_TOP);
     /* square root, so that light loads still show */
-    if (mode == COLOUR_PRESSURE) return ramp(mode, sqrtf(pressure[slot] / pressureScale));
+    if (mode == COLOUR_PRESSURE) return ramp(mode, sqrtf(track_pressure(slot) / track_pressure_scale()));
     static const Color base[] = {{94, 170, 236, 255}, {176, 184, 196, 255}, {240, 128, 92, 255}, {160, 226, 226, 255}};
     Color c = base[w->material[slot] < 4 ? w->material[slot] : 0];
     if (pe_is_asleep(w, pe_id_at(w, slot)))
@@ -187,14 +120,14 @@ void view_world(const PeWorld *w, ColourMode mode, float alpha)
         const PeLink *l = &w->link[i];
         if (!l->active) continue;
         float ax = 0, ay = 0, bx, by, angle; /* a wall slot sits at the origin */
-        if (l->a < PE_MAX_BODIES) view_position(w, l->a, alpha, &ax, &ay, &angle);
-        view_position(w, l->b, alpha, &bx, &by, &angle);
+        if (l->a < PE_MAX_BODIES) track_position(w, l->a, alpha, &ax, &ay, &angle);
+        track_position(w, l->b, alpha, &bx, &by, &angle);
         DrawLineEx(to_screen(ax + l->ox, ay + l->oy), to_screen(bx, by), 1.5f, (Color){230, 200, 110, 255});
     }
     for (int i = 0; i < w->slotCount; i++) {
         if (!pe_id_at(w, i)) continue;
         float x, y, angle;
-        view_position(w, i, alpha, &x, &y, &angle);
+        track_position(w, i, alpha, &x, &y, &angle);
         draw_disc(x, y, w->body[i].radius, angle, body_color(w, i, mode));
     }
 }
@@ -214,7 +147,7 @@ void view_cursor(const PeWorld *w, const Controls *c, float x, float y)
         DrawCircleLines((int)to_screen(bx, by).x, (int)to_screen(bx, by).y, 6, ghost);
     } else if (c->tool == TOOL_ROPE && c->held) {
         float xs[MAX_ROPE], ys[MAX_ROPE];
-        int n = rope_plan(c->x0, c->y0, x, y, xs, ys);
+        int n = rope_plan(w, c->x0, c->y0, x, y, xs, ys);
         DrawLineEx(to_screen(c->x0, c->y0), to_screen(x, y), 1, ghost);
         for (int i = 0; i < n; i++) draw_disc(xs[i], ys[i], ROPE_RADIUS, 0, ghost);
     }
@@ -272,8 +205,8 @@ void view_legend(ColourMode mode)
         DrawRectangle(x + i, y + 26, 1, 18, ramp(mode, t));
     }
     char top[32];
-    if (mode == COLOUR_SPEED) snprintf(top, sizeof top, "%.0f+ m/s", (double)FAST);
-    else snprintf(top, sizeof top, "%.0f N", (double)pressureScale);
+    if (mode == COLOUR_SPEED) snprintf(top, sizeof top, "%.0f+ m/s", (double)SPEED_TOP);
+    else snprintf(top, sizeof top, "%.0f N", (double)track_pressure_scale());
     DrawText(mode == COLOUR_SPEED ? "speed  0" : "pressure  0", x, y, 20, RAYWHITE);
     DrawText(top, x + width - MeasureText(top, 20), y, 20, RAYWHITE);
 }
