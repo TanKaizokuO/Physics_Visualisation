@@ -245,9 +245,13 @@ void view_help(const PeWorld *w, const Controls *c, ColourMode mode, float speed
     snprintf(line[5], sizeof line[5], "time      %gx%s", (double)speed, w->sleeping ? "" : ",  sleeping off");
 
     const int n = (int)(sizeof keys / sizeof keys[0]), x = 12, y = TOP + 10;
-    DrawRectangle(x - 6, y - 6, 420, (6 + n) * 24 + 20, (Color){8, 10, 16, 215});
-    for (int i = 0; i < 6; i++) DrawText(line[i], x, y + i * 24, 20, RAYWHITE);
-    for (int i = 0; i < n; i++) DrawText(keys[i], x, y + (6 + i) * 24 + 10, 20, (Color){170, 180, 196, 255});
+    /* Smaller text in a short window, down to the font's own 10 pixels. */
+    int row = (GetScreenHeight() - y - 20) / (6 + n);
+    row = row > 24 ? 24 : row < 12 ? 12 : row;
+    const int font = row * 20 / 24;
+    DrawRectangle(x - 6, y - 6, 420 * row / 24, (6 + n) * row + 20, (Color){8, 10, 16, 215});
+    for (int i = 0; i < 6; i++) DrawText(line[i], x, y + i * row, font, RAYWHITE);
+    for (int i = 0; i < n; i++) DrawText(keys[i], x, y + (6 + i) * row + 10, font, (Color){170, 180, 196, 255});
 }
 
 void view_legend(ColourMode mode)
