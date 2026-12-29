@@ -1,0 +1,178 @@
+# CI: every push and pull request builds and tests both engines and every
+# demo, natively and in WebAssembly, then builds the site (SPEC 7, 9.4, 12).
+# Deploys to Cloudflare Workers Static Assets only after all of that passed
+# (HST-2, HST-4): main goes live, pull requests get a preview version (HST-3).
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  engines:
+    name: Engine tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install CMake and Ninja
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build
+
+      - name: Circle engine (CMake, sanitizers, check.sh)
+        working-directory: engines/circles
+        run: sh check.sh
+
+      - name: Fluid engine (make test)
+        run: make -C engines/fluid -j"$(nproc)" test
+
+  build:
+    name: Build and test, native and WebAssembly
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the raylib build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Read the pinned Emscripten version (BLD-1)
+        id: emsdk
+        run: echo "version=$(tr -d '[:space:]' < tools/emsdk-version)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache emsdk
+        id: emsdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/emsdk
+          key: emsdk-${{ steps.emsdk.outputs.version }}-${{ runner.os }}
+
+      - name: Install emsdk ${{ steps.emsdk.outputs.version }}
+        if: steps.emsdk-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git ~/emsdk
+          ~/emsdk/emsdk install "${{ steps.emsdk.outputs.version }}"
+          ~/emsdk/emsdk activate "${{ steps.emsdk.outputs.version }}"
+
+      - name: Cache raylib
+        uses: actions/cache@v4
+        with:
+          path: build/_deps/raylib
+          key: raylib-${{ runner.os }}-${{ hashFiles('tools/fetch_raylib.sh') }}
+
+      - name: Build the tests (native)
+        run: make -j"$(nproc)" tests-build
+
+      - name: Run the interface and physics tests (native)
+        run: make -k test
+
+      - name: Build the native viewers
+        run: make -j"$(nproc)" native
+
+      - name: Build and run the tests in Node (WebAssembly)
+        run: |
+          source ~/emsdk/emsdk_env.sh
+          make -j"$(nproc)" web-tests-build
+          make -k test-web
+
+      # A bonus that does not block launch (SPEC 12.3); its result file is published either way.
+      - name: Native against WebAssembly state hashes (circles)
+        continue-on-error: true
+        run: make parity
+
+      - name: Build the site (modules, content hashes, size budgets)
+        run: |
+          source ~/emsdk/emsdk_env.sh
+          make -j"$(nproc)" web
+
+      - name: Upload the site
+        uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: dist/
+          if-no-files-found: error
+
+      - name: Upload results and the size report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: results
+          path: |
+            results/*.json
+            build/size-report.json
+          if-no-files-found: warn
+
+  deploy:
+    name: Deploy to Cloudflare
+    needs: [engines, build]
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    steps:
+      # Forks and repositories without the secrets skip the deploy cleanly (HST-8).
+      - name: Check for the Cloudflare secrets
+        id: secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Deploy skipped::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are not set, so nothing was deployed."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.secrets.outputs.ready == 'true'
+
+      - name: Download the site
+        if: steps.secrets.outputs.ready == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: dist
+
+      - name: Deploy main
+        id: deploy
+        if: steps.secrets.outputs.ready == 'true' && github.event_name == 'push'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4"
+          command: deploy
+
+      - name: Upload a preview version
+        id: preview
+        if: steps.secrets.outputs.ready == 'true' && github.event_name == 'pull_request'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4"
+          command: versions upload --message=pr-${{ github.event.pull_request.number }}
+
+      - name: Link in the job summary
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          URL: ${{ steps.deploy.outputs.deployment-url || steps.preview.outputs.deployment-url }}
+        run: |
+          if [ -n "$URL" ]; then
+            echo "Site: $URL" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Deployed; see the wrangler output above for the link." >> "$GITHUB_STEP_SUMMARY"
+          fi

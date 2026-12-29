@@ -1,0 +1,664 @@
+/* viewer.c: a raylib 6.2 window that runs and draws any demo through
+ * shared/demo.h (SPEC 4.1, SKL-4). Linked with one demo per program, so
+ * build/native/<build> is that demo's native viewer.
+ *
+ * Drawing follows the layer list exactly as the page does: points (discs, with
+ * a radius line for DEMO_FLAG_RING), lines (width, dashed), triangles (colour
+ * per corner), fields (a texture recoloured on the CPU every changed frame),
+ * the seven palettes, the five styles and additive blending. Water is drawn as
+ * dots; the page's smooth surface is a web-only extra.
+ *
+ * Keys: Space pause, R reset, 1-9 scenes, Tab / Shift+Tab tools, F1-F8
+ * actions, "." one step while paused, Up/Down pick a parameter, Left/Right
+ * change it by its step (Shift: 10 steps), H hides the text.
+ *
+ * Usage: <build> [--scene INDEX] [--seed N] [--paused] */
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "raylib.h"
+#include "rlgl.h"
+
+#include "demo.h"
+#include "info_reader.h"
+#include "json_mini.h"
+
+#ifndef DEMO_RESULT_NAME
+#define DEMO_RESULT_NAME "demo"
+#endif
+
+#define FRAME_BUDGET_MS 12.0f
+#define FONT            18
+#define LINE            22
+
+/* ---- State ------------------------------------------------------------------- */
+
+static DemoInfo g_info;
+static uint32_t g_seed = 1;
+static int      g_scene;     /* index into g_info.scenes */
+static int      g_paused;
+static int      g_selected;  /* index into g_info.params */
+static int      g_hide_text;
+
+static double g_speed_sim, g_speed_real; /* accumulated over about one second */
+static float  g_speed = 1.0f;
+
+/* One texture per layer slot, for field layers. */
+typedef struct FieldTex {
+    Texture2D tex;
+    int       w, h;
+    int       smooth;
+    Color    *pixels;
+} FieldTex;
+static FieldTex g_fields[DEMO_MAX_LAYERS];
+
+/* World (y up) to screen (y down), letterboxed into the window. */
+typedef struct ViewXf {
+    float s;      /* pixels per world unit */
+    float ox, oy; /* screen position of the view's top-left corner */
+    float x0, y1; /* the view's left and top edges in world units   */
+    float w, h;   /* the view's size on screen                      */
+} ViewXf;
+
+/* ---- Small helpers ----------------------------------------------------------- */
+
+static float clamp01(float v) { return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; }
+
+static unsigned char to_byte(float v) { return (unsigned char)(clamp01(v) * 255.0f + 0.5f); }
+
+static Color rgbf(float r, float g, float b, float a) { return (Color){ to_byte(r), to_byte(g), to_byte(b), to_byte(a) }; }
+
+static Color scale_rgb(Color c, float k)
+{
+    return (Color){ to_byte(c.r / 255.0f * k), to_byte(c.g / 255.0f * k), to_byte(c.b / 255.0f * k), c.a };
+}
+
+static ViewXf make_view(const float view[4], int sw, int sh)
+{
+    ViewXf t;
+    float vw = view[2] - view[0], vh = view[3] - view[1];
+    if (!(vw > 0.0f) || !(vh > 0.0f) || !isfinite(vw) || !isfinite(vh)) {
+        vw = 1.0f;
+        vh = 1.0f;
+    }
+    float sx = (float)sw / vw, sy = (float)sh / vh;
+    t.s = sx < sy ? sx : sy;
+    t.w = vw * t.s;
+    t.h = vh * t.s;
+    t.ox = ((float)sw - t.w) * 0.5f;
+    t.oy = ((float)sh - t.h) * 0.5f;
+    t.x0 = view[0];
+    t.y1 = view[3];
+    return t;
+}
+
+static Vector2 to_screen(const ViewXf *t, float x, float y)
+{
+    return (Vector2){ t->ox + (x - t->x0) * t->s, t->oy + (t->y1 - y) * t->s };
+}
+
+static void to_world(const ViewXf *t, Vector2 p, float *x, float *y)
+{
+    *x = t->x0 + (p.x - t->ox) / t->s;
+    *y = t->y1 - (p.y - t->oy) / t->s;
+}
+
+/* ---- Palettes: the same colours as the page (web/js/render/shaders.js) -------- */
+
+typedef struct Rgb {
+    float r, g, b;
+} Rgb;
+
+static Rgb rgb_mix(Rgb a, Rgb b, float t)
+{
+    return (Rgb){ a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t };
+}
+
+static Rgb ramp4(Rgb a, Rgb b, Rgb c, Rgb d, float t)
+{
+    t = clamp01(t) * 3.0f;
+    if (t < 1.0f) return rgb_mix(a, b, t);
+    if (t < 2.0f) return rgb_mix(b, c, t - 1.0f);
+    return rgb_mix(c, d, t - 2.0f);
+}
+
+static Rgb pal_speed(float t)
+{
+    return ramp4((Rgb){ 28 / 255.0f, 86 / 255.0f, 168 / 255.0f }, (Rgb){ 40 / 255.0f, 144 / 255.0f, 214 / 255.0f },
+                 (Rgb){ 120 / 255.0f, 205 / 255.0f, 236 / 255.0f }, (Rgb){ 245 / 255.0f, 252 / 255.0f, 1.0f }, t);
+}
+
+static Rgb pal_heat(float t)
+{
+    const Rgb c0 = { 0, 0, 0 }, c1 = { 0.70f, 0.06f, 0.03f }, c2 = { 1.0f, 0.45f, 0.02f }, c3 = { 1.0f, 0.86f, 0.25f },
+              c4 = { 1, 1, 1 };
+    t = clamp01(t);
+    if (t < 0.30f) return rgb_mix(c0, c1, t / 0.30f);
+    if (t < 0.55f) return rgb_mix(c1, c2, (t - 0.30f) / 0.25f);
+    if (t < 0.80f) return rgb_mix(c2, c3, (t - 0.55f) / 0.25f);
+    return rgb_mix(c3, c4, (t - 0.80f) / 0.20f);
+}
+
+/* A square root keeps small signed values visible near the dark middle. */
+static Rgb pal_diverge(float t)
+{
+    const Rgb lo = { 0.25f, 0.60f, 1.00f }, mid = { 0.045f, 0.055f, 0.075f }, hi = { 1.00f, 0.60f, 0.20f };
+    t = clamp01(t);
+    if (t < 0.5f) return rgb_mix(mid, lo, sqrtf((0.5f - t) * 2.0f));
+    return rgb_mix(mid, hi, sqrtf((t - 0.5f) * 2.0f));
+}
+
+static float lobe(float x, float mu, float s1, float s2)
+{
+    float d = (x - mu) / (x < mu ? s1 : s2);
+    return expf(-0.5f * d * d);
+}
+
+/* CIE 1931 matching functions (Wyman, Sloan and Shirley 2013 fit) to linear
+ * sRGB, clipped, weighted so many wavelengths add to white, then gamma 2.2. */
+static Rgb pal_spectrum(float t)
+{
+    float l = 380.0f + 400.0f * clamp01(t);
+    float X = 1.056f * lobe(l, 599.8f, 37.9f, 31.0f) + 0.362f * lobe(l, 442.0f, 16.0f, 26.7f) -
+              0.065f * lobe(l, 501.1f, 20.4f, 26.2f);
+    float Y = 0.821f * lobe(l, 568.8f, 46.9f, 40.5f) + 0.286f * lobe(l, 530.9f, 16.3f, 31.1f);
+    float Z = 1.217f * lobe(l, 437.0f, 11.8f, 36.0f) + 0.681f * lobe(l, 459.0f, 26.0f, 13.8f);
+    float r = 3.2406f * X - 1.5372f * Y - 0.4986f * Z;
+    float g = -0.9689f * X + 1.8758f * Y + 0.0415f * Z;
+    float b = 0.0557f * X - 0.2040f * Y + 1.0570f * Z;
+    r = fmaxf(r, 0.0f) * 0.618f / 1.86f;
+    g = fmaxf(g, 0.0f) * 0.943f / 1.86f;
+    b = fmaxf(b, 0.0f) * 1.000f / 1.86f;
+    return (Rgb){ powf(clamp01(r), 1.0f / 2.2f), powf(clamp01(g), 1.0f / 2.2f), powf(clamp01(b), 1.0f / 2.2f) };
+}
+
+static Rgb pal_stress(float t)
+{
+    const Rgb g = { 0.30f, 0.80f, 0.38f }, y = { 0.98f, 0.84f, 0.26f }, r = { 0.93f, 0.26f, 0.21f };
+    t = clamp01(t);
+    return t < 0.5f ? rgb_mix(g, y, t * 2.0f) : rgb_mix(y, r, (t - 0.5f) * 2.0f);
+}
+
+static const Rgb MATERIAL[16] = {
+    { 0.541f, 0.608f, 0.690f }, /* steel                  */
+    { 0.910f, 0.690f, 0.290f }, /* amber                  */
+    { 0.361f, 0.812f, 0.902f }, /* cyan                   */
+    { 0.898f, 0.451f, 0.373f }, /* coral                  */
+    { 0.561f, 0.820f, 0.416f }, /* green                  */
+    { 0.640f, 0.870f, 0.930f }, /* glass: pale cyan       */
+    { 0.949f, 0.820f, 0.420f }, /* yellow                 */
+    { 0.373f, 0.553f, 0.898f }, /* blue                   */
+    { 0.898f, 0.561f, 0.722f }, /* pink                   */
+    { 0.435f, 0.847f, 0.698f }, /* mint                   */
+    { 0.851f, 0.573f, 0.357f }, /* copper                 */
+    { 0.659f, 0.722f, 0.784f }, /* silver                 */
+    { 0.780f, 0.361f, 0.361f }, /* brick                  */
+    { 0.310f, 0.639f, 0.647f }, /* teal                   */
+    { 0.847f, 0.816f, 0.722f }, /* sand                   */
+    { 0.424f, 0.435f, 0.478f }, /* slate                  */
+};
+
+static Rgb palette_rgb(int pal, float v)
+{
+    if (!isfinite(v)) v = 0.0f;
+    switch (pal) {
+    case DEMO_PAL_SPEED:    return pal_speed(v);
+    case DEMO_PAL_HEAT:     return pal_heat(v);
+    case DEMO_PAL_DIVERGE:  return pal_diverge(v);
+    case DEMO_PAL_SPECTRUM: return pal_spectrum(v);
+    case DEMO_PAL_MATERIAL: {
+        float k = floorf(v * 15.0f + 0.5f);
+        return MATERIAL[(int)(k < 0.0f ? 0.0f : k > 15.0f ? 15.0f : k)];
+    }
+    case DEMO_PAL_STRESS:   return pal_stress(v);
+    case DEMO_PAL_MONO:     return (Rgb){ clamp01(v), clamp01(v), clamp01(v) };
+    default:                return (Rgb){ 1.0f, 0.0f, 1.0f }; /* unknown palette: loud magenta */
+    }
+}
+
+static Color palette(int pal, float v)
+{
+    Rgb c = palette_rgb(pal, v);
+    return rgbf(c.r, c.g, c.b, 1.0f);
+}
+
+/* Style changes how an item is filled; SELECTED also gets an outline later. */
+static Color styled(Color c, int style)
+{
+    if (style == DEMO_STYLE_STATIC) return scale_rgb(c, 0.55f);
+    if (style == DEMO_STYLE_GHOST) c.a = (unsigned char)(c.a * 0.4f);
+    return c;
+}
+
+static int style_of(float s)
+{
+    int v = (int)s;
+    return v < 0 || v > DEMO_STYLE_DASHED ? DEMO_STYLE_NORMAL : v;
+}
+
+/* ---- Layers ------------------------------------------------------------------ */
+
+static void draw_points(const DemoLayer *l, const ViewXf *t)
+{
+    int ring = (l->flags & DEMO_FLAG_RING) != 0;
+    int water = (l->flags & DEMO_FLAG_WATER) != 0;
+    for (int i = 0; i < l->count; i++) {
+        const float *d = l->data + (size_t)i * DEMO_POINT_FLOATS;
+        Vector2 p = to_screen(t, d[0], d[1]);
+        float r = d[2] * t->s;
+        if (water) r *= 1.15f; /* dots overlap a little, so the water reads as a body */
+        int style = style_of(d[5]);
+        Color c = styled(palette(l->palette, d[4]), style);
+        if (r < 1.0f) {
+            DrawRectangleV((Vector2){ p.x - 0.5f, p.y - 0.5f }, (Vector2){ 1.0f, 1.0f }, c);
+            continue;
+        }
+        DrawCircleV(p, r, c);
+        if (ring && r >= 2.0f) {
+            Color dark = scale_rgb(c, 0.35f);
+            Vector2 e = { p.x + cosf(d[3]) * r, p.y - sinf(d[3]) * r };
+            DrawLineEx(p, e, r > 12.0f ? 2.0f : 1.0f, dark);
+            DrawCircleLinesV(p, r, dark);
+        }
+        if (style == DEMO_STYLE_SELECTED) {
+            DrawCircleLinesV(p, r + 1.5f, RAYWHITE);
+            DrawCircleLinesV(p, r + 2.5f, RAYWHITE);
+        }
+    }
+}
+
+static void dashed_line(Vector2 a, Vector2 b, float width, Color c)
+{
+    float dx = b.x - a.x, dy = b.y - a.y;
+    float len = sqrtf(dx * dx + dy * dy);
+    if (len < 1e-3f) return;
+    const float on = 9.0f, off = 6.0f;
+    for (float s = 0.0f; s < len; s += on + off) {
+        float e = s + on < len ? s + on : len;
+        Vector2 p0 = { a.x + dx * s / len, a.y + dy * s / len };
+        Vector2 p1 = { a.x + dx * e / len, a.y + dy * e / len };
+        DrawLineEx(p0, p1, width, c);
+    }
+}
+
+static void draw_lines(const DemoLayer *l, const ViewXf *t)
+{
+    for (int i = 0; i < l->count; i++) {
+        const float *d = l->data + (size_t)i * DEMO_LINE_FLOATS;
+        Vector2 a = to_screen(t, d[0], d[1]), b = to_screen(t, d[2], d[3]);
+        float w = d[4] * t->s;
+        if (w < 1.0f) w = 1.0f;
+        int style = style_of(d[6]);
+        Color c = styled(palette(l->palette, d[5]), style);
+        if (style == DEMO_STYLE_SELECTED) DrawLineEx(a, b, w + 3.0f, RAYWHITE);
+        if (style == DEMO_STYLE_DASHED) dashed_line(a, b, w, c);
+        else DrawLineEx(a, b, w, c);
+    }
+}
+
+static void draw_triangles(const DemoLayer *l, const ViewXf *t)
+{
+    rlBegin(RL_TRIANGLES);
+    for (int i = 0; i < l->count; i++) {
+        const float *d = l->data + (size_t)i * DEMO_TRI_FLOATS;
+        Vector2 v[3];
+        Color c[3];
+        for (int k = 0; k < 3; k++) {
+            v[k] = to_screen(t, d[k * 4 + 0], d[k * 4 + 1]);
+            c[k] = styled(palette(l->palette, d[k * 4 + 2]), style_of(d[k * 4 + 3]));
+        }
+        /* raylib culls back faces: give it counter-clockwise order on screen. */
+        float cross = (v[1].x - v[0].x) * (v[2].y - v[0].y) - (v[1].y - v[0].y) * (v[2].x - v[0].x);
+        int order[3] = { 0, 1, 2 };
+        if (cross > 0.0f) {
+            order[1] = 2;
+            order[2] = 1;
+        }
+        for (int k = 0; k < 3; k++) {
+            int j = order[k];
+            rlColor4ub(c[j].r, c[j].g, c[j].b, c[j].a);
+            rlVertex2f(v[j].x, v[j].y);
+        }
+    }
+    rlEnd();
+    /* Outlines for selected corners. */
+    for (int i = 0; i < l->count; i++) {
+        const float *d = l->data + (size_t)i * DEMO_TRI_FLOATS;
+        int selected = 0;
+        for (int k = 0; k < 3; k++) selected |= style_of(d[k * 4 + 3]) == DEMO_STYLE_SELECTED;
+        if (!selected) continue;
+        for (int k = 0; k < 3; k++) {
+            int n = (k + 1) % 3;
+            DrawLineEx(to_screen(t, d[k * 4], d[k * 4 + 1]), to_screen(t, d[n * 4], d[n * 4 + 1]), 2.0f, RAYWHITE);
+        }
+    }
+}
+
+static void recolor_field(FieldTex *ft, const DemoLayer *l)
+{
+    int w = l->width, h = l->height;
+    float range = l->vmax - l->vmin;
+    int flat = !(fabsf(range) > 1e-30f) || !isfinite(range); /* the page then draws palette 0.5 */
+    if (flat) range = 1.0f;
+    int mask = (l->flags & DEMO_FLAG_MASK) != 0;
+    int shaded = (l->flags & DEMO_FLAG_SHADED) != 0;
+    Color on = palette(l->palette, 1.0f);
+    /* The page's lighting: slope in palette units per cell, lit from the upper
+     * left; a flat surface keeps exactly its palette colour. */
+    const float lx = -0.45f, ly = 0.55f, lz = 0.70f;
+    const float ln = 1.0f / sqrtf(lx * lx + ly * ly + lz * lz);
+    float k = 2.5f / fmaxf(fabsf(range), 1e-30f);
+    for (int j = 0; j < h; j++) {
+        const float *row = l->data + (size_t)j * (size_t)w;
+        Color *out = ft->pixels + (size_t)(h - 1 - j) * (size_t)w; /* row 0 is at the bottom */
+        for (int i = 0; i < w; i++) {
+            float v = row[i];
+            if (mask) {
+                out[i] = v > 0.5f ? on : (Color){ 0, 0, 0, 0 };
+                continue;
+            }
+            Rgb c = palette_rgb(l->palette, flat ? 0.5f : (v - l->vmin) / range);
+            if (shaded) {
+                float left = row[i > 0 ? i - 1 : i], right = row[i + 1 < w ? i + 1 : i];
+                float down = j > 0 ? l->data[(size_t)(j - 1) * (size_t)w + (size_t)i] : v;
+                float up = j + 1 < h ? l->data[(size_t)(j + 1) * (size_t)w + (size_t)i] : v;
+                float hx = (right - left) * k, hy = (up - down) * k;
+                float nn = 1.0f / sqrtf(hx * hx + hy * hy + 1.0f);
+                float lit = (-hx * lx - hy * ly + lz) * nn * ln - lz * ln;
+                float add = 0.30f * fmaxf(lit, 0.0f);
+                c.r = c.r * (1.0f + 1.6f * lit) + add;
+                c.g = c.g * (1.0f + 1.6f * lit) + add;
+                c.b = c.b * (1.0f + 1.6f * lit) + add;
+            }
+            out[i] = rgbf(c.r, c.g, c.b, 1.0f);
+        }
+    }
+    UpdateTexture(ft->tex, ft->pixels);
+}
+
+static void draw_field(int slot, const DemoLayer *l, const ViewXf *t, int changed)
+{
+    FieldTex *ft = &g_fields[slot];
+    int fresh = 0;
+    if (ft->w != l->width || ft->h != l->height || ft->tex.id == 0) {
+        if (ft->tex.id) UnloadTexture(ft->tex);
+        free(ft->pixels);
+        ft->pixels = calloc((size_t)l->width * (size_t)l->height, sizeof(Color));
+        if (!ft->pixels) {
+            ft->w = ft->h = 0;
+            ft->tex.id = 0;
+            return;
+        }
+        Image img = { ft->pixels, l->width, l->height, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 };
+        ft->tex = LoadTextureFromImage(img);
+        ft->w = l->width;
+        ft->h = l->height;
+        ft->smooth = -1;
+        fresh = 1;
+    }
+    int smooth = (l->flags & DEMO_FLAG_SMOOTH) != 0;
+    if (smooth != ft->smooth) {
+        SetTextureFilter(ft->tex, smooth ? TEXTURE_FILTER_BILINEAR : TEXTURE_FILTER_POINT);
+        ft->smooth = smooth;
+    }
+    if (changed || fresh) recolor_field(ft, l);
+    Vector2 a = to_screen(t, l->x0, l->y1), b = to_screen(t, l->x1, l->y0);
+    Rectangle src = { 0.0f, 0.0f, (float)l->width, (float)l->height };
+    Rectangle dst = { a.x, a.y, b.x - a.x, b.y - a.y };
+    DrawTexturePro(ft->tex, src, dst, (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+}
+
+static void draw_frame(const DemoFrame *f, const ViewXf *t)
+{
+    int lc = f->layer_count < 0 ? 0 : f->layer_count > DEMO_MAX_LAYERS ? DEMO_MAX_LAYERS : f->layer_count;
+    for (int i = 0; i < lc; i++) {
+        const DemoLayer *l = &f->layers[i];
+        if (l->count <= 0 || !l->data) continue;
+        int additive = (l->flags & DEMO_FLAG_ADDITIVE) != 0;
+        if (additive) BeginBlendMode(BLEND_ADDITIVE);
+        switch (l->kind) {
+        case DEMO_POINTS:    draw_points(l, t); break;
+        case DEMO_LINES:     draw_lines(l, t); break;
+        case DEMO_TRIANGLES: draw_triangles(l, t); break;
+        case DEMO_FIELD:
+            if (l->width > 0 && l->height > 0 && (long)l->width * l->height == l->count) draw_field(i, l, t, f->changed);
+            break;
+        default: break;
+        }
+        if (additive) EndBlendMode();
+    }
+}
+
+/* ---- Controls ------------------------------------------------------------------- */
+
+static void load_scene(int index)
+{
+    if (g_info.scene_count == 0) return;
+    if (index < 0 || index >= g_info.scene_count) index = 0;
+    if (demo_init(g_seed, g_info.scenes[index].id) == 1) g_scene = index;
+    else fprintf(stderr, "viewer: demo_init(%u, %d) failed\n", (unsigned)g_seed, g_info.scenes[index].id);
+    g_speed_sim = g_speed_real = 0.0;
+}
+
+static void change_param(int index, int steps)
+{
+    if (index < 0 || index >= g_info.param_count) return;
+    const InfoParam *p = &g_info.params[index];
+    float v = demo_get_param(p->id);
+    if (!isfinite(v)) v = (float)p->def;
+    v += (float)(steps * p->step);
+    if (v < (float)p->min) v = (float)p->min;
+    if (v > (float)p->max) v = (float)p->max;
+    demo_set_param(p->id, v);
+    if (p->restart) load_scene(g_scene); /* applied by the next demo_init */
+}
+
+static void cycle_tool(int dir)
+{
+    if (g_info.tool_param < 0) return;
+    const InfoParam *p = info_param_by_id(&g_info, g_info.tool_param);
+    if (!p || p->option_count <= 0) return;
+    int v = (int)lroundf(demo_get_param(p->id));
+    v = ((v + dir) % p->option_count + p->option_count) % p->option_count;
+    demo_set_param(p->id, (float)v);
+}
+
+static int g_last_buttons;
+static Vector2 g_last_mouse = { -1.0f, -1.0f };
+
+/* Mouse to demo_pointer, in world units through the letterboxed view. A
+ * press and release within one frame is sent as two events, so taps count. */
+static void send_pointer(const ViewXf *t)
+{
+    Vector2 m = GetMousePosition();
+    float x, y;
+    to_world(t, m, &x, &y);
+    int left = IsMouseButtonDown(MOUSE_BUTTON_LEFT), right = IsMouseButtonDown(MOUSE_BUTTON_RIGHT);
+    int buttons = left ? DEMO_BUTTON_PRIMARY : right ? DEMO_BUTTON_SECONDARY : DEMO_BUTTON_NONE;
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !left) demo_pointer(0, x, y, DEMO_BUTTON_PRIMARY);
+    else if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) && !right && !left) demo_pointer(0, x, y, DEMO_BUTTON_SECONDARY);
+    if (buttons != g_last_buttons || m.x != g_last_mouse.x || m.y != g_last_mouse.y) demo_pointer(0, x, y, buttons);
+    g_last_buttons = buttons;
+    g_last_mouse = m;
+}
+
+static void handle_keys(void)
+{
+    int shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+    if (IsKeyPressed(KEY_SPACE)) g_paused = !g_paused;
+    if (IsKeyPressed(KEY_R)) load_scene(g_scene);
+    if (IsKeyPressed(KEY_H)) g_hide_text = !g_hide_text;
+    for (int k = 0; k < 9; k++)
+        if (IsKeyPressed(KEY_ONE + k) && k < g_info.scene_count) load_scene(k);
+    if (IsKeyPressed(KEY_TAB)) cycle_tool(shift ? -1 : 1);
+    for (int k = 0; k < 8; k++)
+        if (IsKeyPressed(KEY_F1 + k) && k < g_info.action_count) demo_action(g_info.actions[k].id);
+    if (IsKeyPressed(KEY_PERIOD) && g_paused) demo_advance(1.0f / 60.0f, 0.0f);
+    if (g_info.param_count > 0) {
+        if (IsKeyPressed(KEY_UP) || IsKeyPressedRepeat(KEY_UP))
+            g_selected = (g_selected + g_info.param_count - 1) % g_info.param_count;
+        if (IsKeyPressed(KEY_DOWN) || IsKeyPressedRepeat(KEY_DOWN)) g_selected = (g_selected + 1) % g_info.param_count;
+        int steps = shift ? 10 : 1;
+        if (IsKeyPressed(KEY_LEFT) || IsKeyPressedRepeat(KEY_LEFT)) change_param(g_selected, -steps);
+        if (IsKeyPressed(KEY_RIGHT) || IsKeyPressedRepeat(KEY_RIGHT)) change_param(g_selected, steps);
+    }
+}
+
+/* ---- Text ------------------------------------------------------------------------ */
+
+static int decimals_for(double step)
+{
+    if (!(step > 0.0) || step >= 1.0) return 0;
+    int d = (int)ceil(-log10(step) - 1e-9);
+    return d < 0 ? 0 : d > 4 ? 4 : d;
+}
+
+static void param_text(const InfoParam *p, char *buf, size_t n)
+{
+    float v = demo_get_param(p->id);
+    if (p->kind == INFO_CHOICE) {
+        int k = (int)lroundf(v);
+        snprintf(buf, n, "%s: %s", p->name, k >= 0 && k < p->option_count ? p->options[k] : "?");
+    } else if (p->kind == INFO_TOGGLE) {
+        snprintf(buf, n, "%s: %s", p->name, v > 0.5f ? "on" : "off");
+    } else {
+        snprintf(buf, n, "%s: %.*f%s%s%s", p->name, decimals_for(p->step), (double)v, p->unit[0] ? " " : "", p->unit,
+                 p->restart ? "  (restarts)" : "");
+    }
+}
+
+static void draw_text_panel(const DemoFrame *f)
+{
+    char line[256];
+    int x = 12, y = 10;
+    int rows = 4 + g_info.param_count + (f ? f->metric_count : 0) + (g_info.action_count ? 1 : 0) + 2;
+    DrawRectangle(4, 4, 470, rows * LINE + 12, Fade(BLACK, 0.55f));
+
+    snprintf(line, sizeof line, "%s  -  %s (%d/%d)%s", g_info.name[0] ? g_info.name : DEMO_RESULT_NAME,
+             g_info.scene_count ? g_info.scenes[g_scene].name : "?", g_scene + 1, g_info.scene_count,
+             g_paused ? "   PAUSED" : "");
+    DrawText(line, x, y, FONT + 2, RAYWHITE);
+    y += LINE + 4;
+    snprintf(line, sizeof line, "%d fps   speed %.2fx   sim %.1f s   [%s]", GetFPS(), (double)g_speed,
+             f ? (double)f->sim_time : 0.0, DEMO_RESULT_NAME);
+    DrawText(line, x, y, FONT, LIGHTGRAY);
+    y += LINE + 4;
+
+    for (int i = 0; i < g_info.param_count; i++) {
+        char text[200];
+        param_text(&g_info.params[i], text, sizeof text);
+        snprintf(line, sizeof line, "%s %s", i == g_selected ? ">" : " ", text);
+        DrawText(line, x, y, FONT, i == g_selected ? YELLOW : RAYWHITE);
+        y += LINE;
+    }
+    if (f) {
+        int mc = f->metric_count < 0 ? 0 : f->metric_count > g_info.metric_count ? g_info.metric_count : f->metric_count;
+        for (int i = 0; i < mc; i++) {
+            snprintf(line, sizeof line, "  %s: %.4g %s", g_info.metrics[i].name, (double)f->metrics[i],
+                     g_info.metrics[i].unit);
+            DrawText(line, x, y, FONT, SKYBLUE);
+            y += LINE;
+        }
+    }
+    if (g_info.action_count) {
+        int len = 0;
+        line[0] = '\0';
+        for (int i = 0; i < g_info.action_count && i < 8 && len < (int)sizeof line - 40; i++)
+            len += snprintf(line + len, sizeof line - (size_t)len, "F%d %s  ", i + 1, g_info.actions[i].name);
+        DrawText(line, x, y, FONT, LIGHTGRAY);
+        y += LINE;
+    }
+    DrawText("Space pause  R reset  1-9 scenes  Tab tool  . step", x, y + 4, FONT - 2, GRAY);
+    DrawText("Up/Down pick  Left/Right change (Shift x10)  H hide", x, y + 4 + LINE - 2, FONT - 2, GRAY);
+}
+
+/* ---- Main ---------------------------------------------------------------------------- */
+
+static void info_warning(const char *msg, void *ctx)
+{
+    (void)ctx;
+    fprintf(stderr, "viewer: demo_info: %s\n", msg);
+}
+
+int main(int argc, char **argv)
+{
+    int start_scene = 0;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--scene") == 0 && i + 1 < argc) start_scene = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc) g_seed = (uint32_t)strtoul(argv[++i], NULL, 10);
+        else if (strcmp(argv[i], "--paused") == 0) g_paused = 1;
+        else {
+            fprintf(stderr, "usage: %s [--scene INDEX] [--seed N] [--paused]\n", argv[0]);
+            return 2;
+        }
+    }
+
+    if (demo_abi() != DEMO_ABI) {
+        fprintf(stderr, "viewer: the demo speaks interface version %d; this viewer knows %d\n", demo_abi(), DEMO_ABI);
+        return 1;
+    }
+    if (info_read(demo_info(), &g_info, info_warning, NULL) < 0 || g_info.scene_count == 0) {
+        fprintf(stderr, "viewer: demo_info() has no usable scenes\n");
+        return 1;
+    }
+
+    char title[160];
+    snprintf(title, sizeof title, "%s - Physics_Engines_Demo (%s)", g_info.name[0] ? g_info.name : DEMO_RESULT_NAME,
+             DEMO_RESULT_NAME);
+    SetTraceLogLevel(LOG_WARNING);
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
+    InitWindow(1280, 800, title);
+    SetWindowMinSize(480, 320);
+    SetTargetFPS(240); /* a ceiling in case vsync is not available */
+
+    load_scene(start_scene);
+    const Color background = { 12, 14, 20, 255 }, world_bg = { 22, 25, 34, 255 };
+    /* The last frame's view maps the mouse; until the first frame, the info's world. */
+    float view[4] = { (float)g_info.world[0], (float)g_info.world[1], (float)g_info.world[2], (float)g_info.world[3] };
+
+    while (!WindowShouldClose()) {
+        ViewXf t = make_view(view, GetScreenWidth(), GetScreenHeight());
+
+        handle_keys();
+        send_pointer(&t);
+
+        float dt = GetFrameTime();
+        if (!g_paused) {
+            float sim = demo_advance(dt, FRAME_BUDGET_MS);
+            g_speed_sim += sim;
+            g_speed_real += dt;
+            if (g_speed_real >= 1.0) {
+                g_speed = (float)(g_speed_sim / g_speed_real);
+                g_speed_sim = g_speed_real = 0.0;
+            }
+        }
+
+        /* One demo_frame per drawn frame, so its "changed" flag means what it says. */
+        const DemoFrame *f = demo_frame();
+        if (f && f->view[2] > f->view[0] && f->view[3] > f->view[1]) {
+            memcpy(view, f->view, sizeof view);
+            t = make_view(view, GetScreenWidth(), GetScreenHeight());
+        }
+
+        BeginDrawing();
+        ClearBackground(background);
+        DrawRectangleV((Vector2){ t.ox, t.oy }, (Vector2){ t.w, t.h }, world_bg);
+        if (f) {
+            BeginScissorMode((int)t.ox, (int)t.oy, (int)ceilf(t.w), (int)ceilf(t.h));
+            draw_frame(f, &t);
+            EndScissorMode();
+        }
+        if (!g_hide_text) draw_text_panel(f);
+        EndDrawing();
+    }
+
+    for (int i = 0; i < DEMO_MAX_LAYERS; i++) {
+        if (g_fields[i].tex.id) UnloadTexture(g_fields[i].tex);
+        free(g_fields[i].pixels);
+    }
+    CloseWindow();
+    return 0;
+}

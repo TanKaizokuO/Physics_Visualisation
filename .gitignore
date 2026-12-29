@@ -1,2 +1,18 @@
+# Build output (objects, programs, WebAssembly, the fetched raylib in build/_deps)
 build/
 dist/
+*.o
+*.d
+
+# Fetched raylib copies used by the engines' own builds
+engines/fluid/third_party/raylib/
+engines/circles/build*/
+
+# Node and Cloudflare tooling
+node_modules/
+.wrangler/
+
+# Editors and systems
+.DS_Store
+*.swp
+*~

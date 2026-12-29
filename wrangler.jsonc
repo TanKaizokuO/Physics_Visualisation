@@ -1,0 +1,15 @@
+// Cloudflare Workers Static Assets (HST-1): an assets-only Worker that serves
+// the finished site in dist/, built by `make web` in GitHub Actions (HST-2).
+// Headers come from dist/_headers (web/_headers); missing pages get 404.html.
+{
+  "name": "physics-engines-demo",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page",
+    "html_handling": "auto-trailing-slash"
+  },
+  // workers.dev address for now (decision 4); preview URLs for pull requests (HST-3).
+  "workers_dev": true,
+  "preview_urls": true
+}
