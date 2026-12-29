@@ -28,6 +28,42 @@ static void head_on_restitution(void)
     }
 }
 
+static void slow_bounces_keep_their_energy_without_gravity(void)
+{
+    empty(0, 1);
+    PeId a = put(&w, 20, 20, 0.2f, 0.3f, 0), b = put(&w, 21, 20, 0.2f, 0, 0);
+    run(180);
+    NEAR(pe_get(&w, a)->vx, 0, 1e-4);
+    NEAR(pe_get(&w, b)->vx, 0.3, 1e-4);
+}
+
+static void dropped_ball_rebounds_at_the_right_speed(void)
+{
+    double worst = 0;
+    for (int k = 0; k < 100; k++) { /* heights spread over the phase of a step */
+        empty(0.5f, 0.8f);
+        w.gravityY = -9.81f;
+        float h = 4.8f + (float)k * 0.013f;
+        PeId a = put(&w, 30, h + 0.2f, 0.2f, 0, 0);
+        for (int s = 0; s < 200 && pe_get(&w, a)->vy <= 0; s++) run(1);
+        worst = fmax(worst, fabs((double)pe_get(&w, a)->vy / (0.8 * sqrt(2 * 9.81 * (double)h)) - 1));
+    }
+    printf("  worst error %.2f%%\n", 100 * worst);
+    CHECK(worst < 0.01, "error %f", worst);
+}
+
+static void crowded_gas_keeps_its_energy(void)
+{
+    empty(0, 1);
+    rng_state = 42;
+    for (int i = 0; i < 9922; i++)
+        put(&w, 0.3f + (float)(i % 122) * 0.487f, 0.3f + (float)(i / 122) * 0.487f, rnd(0.1f, 0.2f), rnd(-4, 4), rnd(-4, 4));
+    double e = pe_energy(&w);
+    run(600);
+    printf("  drift %+.2f%% in 10 s\n", 100 * (pe_energy(&w) / e - 1));
+    NEAR(pe_energy(&w) / e, 1, 0.02);
+}
+
 static void glancing_hits_conserve_momentum_and_spin(void)
 {
     rng_state = 11;
@@ -137,6 +173,9 @@ static void segment_ends_miss_cleanly(void)
 int main(void)
 {
     RUN(head_on_restitution);
+    RUN(slow_bounces_keep_their_energy_without_gravity);
+    RUN(dropped_ball_rebounds_at_the_right_speed);
+    RUN(crowded_gas_keeps_its_energy);
     RUN(glancing_hits_conserve_momentum_and_spin);
     RUN(sliding_disc_ends_up_rolling);
     RUN(fast_circles_do_not_tunnel);

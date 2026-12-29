@@ -63,8 +63,8 @@ typedef struct PeContact {
     float k;        /* separation = dot(pb - pa, n) + k */
     float normalMass, tangentMass, friction;
     float jn, jt;   /* accumulated impulses per substep */
-    float maxJn;    /* largest jn seen this step */
-    float approach; /* normal velocity before solving; negative = closing */
+    float total;    /* normal impulse over the whole step */
+    float approach; /* normal velocity at impact; negative = closing */
 } PeContact;
 
 typedef struct PeSegment {
@@ -118,15 +118,18 @@ typedef struct PeGridItem {
 } PeGridItem;
 
 typedef struct PeWorld {
-    /* Settings: change freely between steps. */
+    /* Settings: change freely between steps. After editing a material or moving a
+     * segment directly, call pe_wake_all(). */
     float gravityX, gravityY;
     float angularDamping; /* 1/s; stops circles rolling for ever */
+    float linearDamping;  /* 1/s; 0 by default, useful for swinging ropes */
     float hitSpeed;       /* slowest impact that produces a PeHit, m/s */
     int substeps;
     bool sleeping;
 
     /* Read-only for users. */
     float width, height;
+    float lastGravityX, lastGravityY;
     uint32_t stepCount;
     int bodyCount, slotCount, awakeCount, segmentCount, linkSlots;
     int hitCount;

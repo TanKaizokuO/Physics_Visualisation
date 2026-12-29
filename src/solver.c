@@ -12,7 +12,8 @@
 #define SLOP 0.001f          /* overlap that is left alone, keeps contacts alive */
 #define FIX_RATE 0.3f        /* share of the overlap removed per substep */
 #define FIX_SPEED 3.0f       /* fastest overlap correction, m/s */
-#define BOUNCE_SPEED 1.0f    /* slower impacts don't bounce */
+#define BOUNCE_TIME 0.1f     /* impacts slower than gravity adds in this time don't
+                              * bounce (about 1 m/s on Earth), so piles come to rest */
 
 /* Implicit spring-damper as solver coefficients: stable at any stiffness. */
 typedef struct Soft {
@@ -45,7 +46,8 @@ static void warm_start_contacts(PeWorld *w)
     }
 }
 
-static void solve_contacts(PeWorld *w, float invH)
+/* `weight` is 1 on the last pass of a substep, to add up the step's impulse. */
+static void solve_contacts(PeWorld *w, float invH, float weight)
 {
     PeBody *body = w->body;
     int count = w->contactCount;
@@ -70,7 +72,7 @@ static void solve_contacts(PeWorld *w, float invH)
         jn = pe_maxf(jn, 0);
         float dn = jn - c->jn;
         c->jn = jn;
-        c->maxJn = pe_maxf(c->maxJn, jn);
+        c->total += weight * jn;
 
         float px = dn * nx - dt * ny, py = dn * ny + dt * nx;
         A->vx -= px * A->invMass;
@@ -98,35 +100,60 @@ static void fix_overlap(PeWorld *w, float h)
     }
 }
 
-static void bounce_and_report(PeWorld *w)
+static float restitution(const PeWorld *w, const PeContact *c)
 {
-    for (int i = 0; i < w->contactCount; i++) {
-        PeContact *c = &w->contact[i];
-        if (c->maxJn == 0 || c->approach > -pe_minf(BOUNCE_SPEED, w->hitSpeed)) continue;
-        PeBody *A = &w->body[c->a], *B = &w->body[c->b];
+    return pe_maxf(w->materials[w->material[c->a]].restitution,
+                   w->materials[w->material[c->b]].restitution);
+}
 
-        if (c->approach <= -w->hitSpeed && w->hitCount < PE_MAX_HITS) {
-            bool fixed = c->a >= PE_MAX_BODIES;
-            w->hit[w->hitCount++] = (PeHit){
-                .a = fixed ? 0 : pe_id_at(w, c->a),
-                .b = pe_id_at(w, c->b),
-                .staticSlot = fixed ? c->a : -1,
-                .x = B->x - B->radius * c->nx,
-                .y = B->y - B->radius * c->ny,
-                .speed = -c->approach,
-            };
+static void report_hit(PeWorld *w, const PeContact *c)
+{
+    if (w->hitCount == PE_MAX_HITS) return;
+    const PeBody *B = &w->body[c->b];
+    bool fixed = c->a >= PE_MAX_BODIES;
+    w->hit[w->hitCount++] = (PeHit){
+        .a = fixed ? 0 : pe_id_at(w, c->a),
+        .b = pe_id_at(w, c->b),
+        .staticSlot = fixed ? c->a : -1,
+        .x = B->x - B->radius * c->nx,
+        .y = B->y - B->radius * c->ny,
+        .speed = -c->approach,
+    };
+}
+
+/* Every contact that took load during the step is solved together, so that it
+ * leaves at -e times the speed it came in with. Doing this against the speeds at
+ * the start of the step is what conserves energy at e = 1: the work done by each
+ * impulse is proportional to (speed in + speed out), which is then zero. It needs
+ * the contacts to agree with each other, hence several passes when e is high. */
+static void bounce(PeWorld *w)
+{
+    float slowest = BOUNCE_TIME * hypotf(w->gravityX, w->gravityY), top = 0;
+    for (int i = 0; i < w->contactCount; i++) {
+        const PeContact *c = &w->contact[i];
+        if (c->total == 0 || c->approach >= 0) continue;
+        if (c->approach <= -w->hitSpeed) report_hit(w, c);
+        if (c->approach < -slowest) top = pe_maxf(top, restitution(w, c));
+    }
+    if (top <= 0) return;
+
+    int passes = 1 + (int)ceilf(7 * pe_minf(top, 1));
+    for (int pass = 0; pass < passes; pass++) {
+        for (int i = 0; i < w->contactCount; i++) {
+            PeContact *c = &w->contact[i];
+            if (c->total == 0) continue;
+            PeBody *A = &w->body[c->a], *B = &w->body[c->b];
+            float out = 0;
+            if (slowest == 0 || c->approach < -slowest) out = -restitution(w, c) * c->approach;
+            float vn = (B->vx - A->vx) * c->nx + (B->vy - A->vy) * c->ny;
+            float total = pe_maxf(c->total - c->normalMass * (vn - out), 0);
+            float dn = total - c->total;
+            c->total = total;
+            A->vx -= dn * c->nx * A->invMass;
+            A->vy -= dn * c->ny * A->invMass;
+            B->vx += dn * c->nx * B->invMass;
+            B->vy += dn * c->ny * B->invMass;
         }
-        float e = pe_maxf(w->materials[w->material[c->a]].restitution,
-                          w->materials[w->material[c->b]].restitution);
-        if (e <= 0 || c->approach > -BOUNCE_SPEED) continue;
-        float vn = (B->vx - A->vx) * c->nx + (B->vy - A->vy) * c->ny;
-        float jn = pe_maxf(c->jn - c->normalMass * (vn + e * c->approach), 0);
-        float dn = jn - c->jn;
-        c->jn = jn;
-        A->vx -= dn * c->nx * A->invMass;
-        A->vy -= dn * c->ny * A->invMass;
-        B->vx += dn * c->nx * B->invMass;
-        B->vy += dn * c->ny * B->invMass;
     }
 }
 
@@ -185,7 +212,7 @@ static void fix_link_lengths(PeWorld *w)
         float dx = B->x - A->x - l->ox, dy = B->y - A->y - l->oy;
         float len = sqrtf(dx * dx + dy * dy), c = len - l->length;
         if (len < 1e-6f || (l->kind == PE_LINK_ROPE && c < 0)) continue;
-        float p = FIX_RATE * c * l->mass / len;
+        float p = c * l->mass / len;
         A->x += p * dx * A->invMass;
         A->y += p * dy * A->invMass;
         B->x -= p * dx * B->invMass;
@@ -237,14 +264,15 @@ void pe__solve(PeWorld *w)
     int substeps = pe_clampi(w->substeps, 1, 16);
     float h = PE_DT / (float)substeps, invH = 1 / h;
     float spinKeep = 1 / (1 + h * w->angularDamping);
+    float keep = 1 / (1 + h * w->linearDamping);
     float gx = w->gravityX * h, gy = w->gravityY * h;
 
     prepare_links(w);
     for (int s = 0; s < substeps; s++) {
         for (int n = 0; n < w->awakeCount; n++) {
             PeBody *b = &w->body[w->awake[n]];
-            b->vx += gx;
-            b->vy += gy;
+            b->vx = (b->vx + gx) * keep;
+            b->vy = (b->vy + gy) * keep;
             b->spin *= spinKeep;
             float v2 = b->vx * b->vx + b->vy * b->vy;
             if (v2 > PE_MAX_SPEED * PE_MAX_SPEED) {
@@ -259,7 +287,7 @@ void pe__solve(PeWorld *w)
 
         solve_drag(w, h, false);
         solve_links(w, h, false);
-        solve_contacts(w, invH);
+        solve_contacts(w, invH, 0);
 
         for (int n = 0; n < w->awakeCount; n++) {
             int i = w->awake[n];
@@ -271,8 +299,8 @@ void pe__solve(PeWorld *w)
         fix_link_lengths(w);
         fix_overlap(w, h);
         solve_links(w, h, false);
-        solve_contacts(w, invH);
+        solve_contacts(w, invH, 1);
     }
-    bounce_and_report(w);
+    bounce(w);
     break_links(w, h);
 }

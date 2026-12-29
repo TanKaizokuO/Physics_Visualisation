@@ -129,16 +129,18 @@ static void add_contact(PeWorld *w, int a, int b, float nx, float ny, float k)
 {
     const PeBody *A = &w->body[a], *B = &w->body[b];
     float approach = (B->vx - A->vx) * nx + (B->vy - A->vy) * ny;
+    float gap = (B->x - A->x) * nx + (B->y - A->y) * ny + k;
 
     /* An impact on a sleeping body wakes its pile. Gentle contacts don't: until
      * the push gets heavy (see pe__sleep_update) the pile acts as solid ground. */
-    if (approach < -0.5f) {
-        float gap = (B->x - A->x) * nx + (B->y - A->y) * ny + k;
-        if (gap + approach * PE_DT < 0) {
-            if (a < PE_MAX_BODIES && (w->flags[a] & PE_ASLEEP)) pe__flag_wake(w, a);
-            if (w->flags[b] & PE_ASLEEP) pe__flag_wake(w, b);
-        }
+    if (approach < -0.5f && gap + approach * PE_DT < 0) {
+        if (a < PE_MAX_BODIES && (w->flags[a] & PE_ASLEEP)) pe__flag_wake(w, a);
+        if (w->flags[b] & PE_ASLEEP) pe__flag_wake(w, b);
     }
+    /* Falling onto something fixed: add the speed gravity gives before impact. */
+    if (A->invMass == 0 && approach < 0)
+        approach += (w->gravityX * nx + w->gravityY * ny) *
+                    pe_minf(pe_maxf(gap, 0) / -approach, PE_DT);
 
     if (w->contactCount + w->parkedCount >= PE_MAX_CONTACTS) {
         w->stats.droppedContacts++;
@@ -157,7 +159,7 @@ static void add_contact(PeWorld *w, int a, int b, float nx, float ny, float k)
     c->tangentMass = 1.0f / (im + ra * ra * A->invInertia + rb * rb * B->invInertia);
     c->friction = sqrtf(ma->friction * mb->friction);
     c->approach = approach;
-    c->maxJn = 0;
+    c->total = 0;
     c->jn = 0;
     c->jt = 0;
     bool fresh = (w->flags[b] & PE_FRESH) || (a < PE_MAX_BODIES && (w->flags[a] & PE_FRESH));

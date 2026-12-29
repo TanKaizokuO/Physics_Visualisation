@@ -13,7 +13,8 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 set(CMAKE_C_FLAGS_RELEASE "-O3")
 
-add_library(pe STATIC src/world.c src/grid.c src/contact.c src/solver.c src/sleep.c)
+add_library(pe STATIC src/world.c src/grid.c src/contact.c src/solver.c src/sleep.c
+               src/interact.c)
 target_include_directories(pe PUBLIC include)
 # No -ffast-math: runs must repeat bit for bit.
 target_compile_options(pe PRIVATE -Wall -Wextra -Wshadow -Wconversion -Wno-sign-conversion

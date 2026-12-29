@@ -22,7 +22,7 @@ bool pe_init(PeWorld *w, float width, float height)
     w->rows = (int)rows;
     w->width = width;
     w->height = height;
-    w->gravityY = -9.81f;
+    w->gravityY = w->lastGravityY = -9.81f;
     w->angularDamping = 0.5f;
     w->hitSpeed = 1.0f;
     w->substeps = 4;
@@ -198,7 +198,10 @@ void pe_step(PeWorld *w)
     w->stepCount++;
     w->hitCount = 0;
     w->stats = (PeStats){.sleepingContacts = w->parkedCount};
-    if (!w->sleeping && w->awakeCount < w->bodyCount) pe_wake_all(w);
+    bool tilted = w->gravityX != w->lastGravityX || w->gravityY != w->lastGravityY;
+    w->lastGravityX = w->gravityX;
+    w->lastGravityY = w->gravityY;
+    if ((tilted || !w->sleeping) && w->awakeCount < w->bodyCount) pe_wake_all(w);
     if (w->awakeCount == 0) return;
 
     collect_awake(w);

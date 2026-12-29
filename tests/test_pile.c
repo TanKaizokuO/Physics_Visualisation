@@ -118,10 +118,10 @@ static void hit_wakes_and_gentle_touch_does_not(void)
         if (w.body[i].y > top && fabsf(w.body[i].x - 6) < 3) top = w.body[i].y, tx = w.body[i].x;
     PeId ball = put(&w, tx, top + 0.4f, 0.1f, 0, 0);
     pe_set_velocity(&w, ball, 0, -0.2f);
-    w.gravityY = 0; /* a slow push with no weight behind it */
+    w.gravityY = w.lastGravityY = 0; /* a slow push with no weight, and no wake-up for it */
     run(1);
     CHECK(w.awakeCount == 1, "gentle approach woke %d", w.awakeCount);
-    w.gravityY = -9.81f;
+    w.gravityY = w.lastGravityY = -9.81f;
     pe_set_velocity(&w, ball, 0, -10);
     run(10);
     CHECK(w.awakeCount > 1, "impact woke only %d", w.awakeCount);
@@ -180,6 +180,15 @@ static void ground_removal_wakes(void)
     CHECK(pe_get(&w, a)->y < 7, "should have fallen, y=%f", (double)pe_get(&w, a)->y);
 }
 
+static void changing_gravity_wakes(void)
+{
+    drop(300, 12, true);
+    for (int i = 0; i < 3000 && w.awakeCount; i++) run(1);
+    w.gravityX = 5;
+    run(1);
+    CHECK(w.awakeCount == 300, "only %d woke", w.awakeCount);
+}
+
 static void sleeping_runs_repeat_exactly(void)
 {
     uint64_t h[2];
@@ -203,6 +212,7 @@ int main(void)
     RUN(hit_wakes_and_gentle_touch_does_not);
     RUN(removing_support_wakes_what_it_held);
     RUN(ground_removal_wakes);
+    RUN(changing_gravity_wakes);
     RUN(sleeping_runs_repeat_exactly);
     return DONE();
 }
