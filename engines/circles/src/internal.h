@@ -4,6 +4,12 @@
 
 #include "pe.h"
 
+/* The web build without pthreads has no worker threads: threads.c then runs every
+ * part on the caller, behind the same functions. */
+#if !defined(PE_NO_THREADS) && defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+#define PE_NO_THREADS 1
+#endif
+
 enum { PE_ALIVE = 1, PE_ASLEEP = 2, PE_FRESH = 4, PE_BLOCKED = 8 };
 
 #define PE_SKIN 0.02f      /* contacts are kept within this gap */
@@ -17,6 +23,10 @@ enum { PE_ALIVE = 1, PE_ASLEEP = 2, PE_FRESH = 4, PE_BLOCKED = 8 };
 _Static_assert(PE_SLOTS <= 65536, "slots are stored in 16 bits");
 _Static_assert(PE_MAX_CELLS <= 65536, "cells are stored in 16 bits");
 _Static_assert(PE_CACHE_SIZE > PE_MAX_CONTACTS, "a full cache would loop for ever");
+_Static_assert(PE_COLORS <= 16, "band mode keeps two sets of colours in one uint32_t");
+_Static_assert(PE_MAX_BANDS <= 255, "bands are stored in 8 bits");
+_Static_assert(sizeof(((PeWorld *)0)->found) / sizeof(PeContact) >= PE_MAX_CONTACTS,
+               "band mode must be able to hold every contact while it sorts them");
 
 static inline float pe_minf(float a, float b) { return a < b ? a : b; }
 static inline float pe_maxf(float a, float b) { return a > b ? a : b; }
@@ -58,6 +68,24 @@ void pe__threads_end(PeWorld *w);
 void pe__parallel(PeWorld *w, PeRangeFn *fn, const void *arg, int first, int last, int least);
 /* The same, with the parts given: one per thread, from bound[t] to bound[t + 1]. */
 void pe__parallel_parts(PeWorld *w, PeRangeFn *fn, const void *arg, const int *bound);
+
+/* bands.c. Cuts the world into bands for the awake bodies and the grid as they are now,
+ * and gives each thread its bands. Called by pe__find_contacts() in band mode. */
+void pe__bands_build(PeWorld *w);
+
+/* The solver group of a contact in band mode (see groupStart in pe.h). Only bodies that
+ * move count: static and sleeping ones are only ever read. */
+static inline int pe__group_of(const PeWorld *w, int a, int b)
+{
+    int ba = w->body[a].invMass > 0 ? w->bandOf[a] : -1;
+    int bb = w->body[b].invMass > 0 ? w->bandOf[b] : -1;
+    if (ba < 0) ba = bb;
+    if (bb < 0) bb = ba;
+    if (ba < 0) return 0; /* moves nothing, so any group will do */
+    if (ba == bb) return ba;
+    int lo = ba < bb ? ba : bb, hi = ba < bb ? bb : ba;
+    return hi == lo + 1 ? w->bands + lo : 2 * w->bands - 1;
+}
 
 /* solver.c */
 void pe__solve(PeWorld *w);

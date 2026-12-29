@@ -3,11 +3,66 @@
 #include "internal.h"
 
 #include <math.h>
+#include <string.h>
 
 /* m/s^2. A weaker push is ignored when deciding what sleeps or wakes; a free
  * body under a stronger one would pass the rest speed before falling asleep. */
 #define FORCE_REST 0.05f
 #define SOURCE_STEP 0.25f /* how far an attached source moves before waking again */
+
+/* acosf() as musl computes it, from FreeBSD's e_acosf.c, under this notice:
+ *
+ * ====================================================
+ * Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+ *
+ * Developed at SunPro, a Sun Microsystems, Inc. business.
+ * Permission to use, copy, modify, and distribute this
+ * software is freely granted, provided that this notice
+ * is preserved.
+ * ====================================================
+ *
+ * The engine carries its own copy so that every build computes the same bits: glibc's
+ * acosf and the web build's (musl) may round differently, which would break the
+ * native-against-web hash check. It uses only basic arithmetic and sqrtf, which are
+ * exact in IEEE arithmetic everywhere. Replacing libm's acosf changed the hashes of
+ * scenes with fluid zones once. */
+static float acos_ratio(float z)
+{
+    const float pS0 = 1.6666586697e-01f, pS1 = -4.2743422091e-02f, pS2 = -8.6563630030e-03f,
+                qS1 = -7.0662963390e-01f;
+    float p = z * (pS0 + z * (pS1 + z * pS2));
+    float q = 1.0f + z * qS1;
+    return p / q;
+}
+
+static float portable_acosf(float x)
+{
+    const float pio2_hi = 1.5707962513e+00f, pio2_lo = 7.5497894159e-08f;
+    uint32_t hx, ix;
+    memcpy(&hx, &x, sizeof hx);
+    ix = hx & 0x7fffffff;
+    if (ix >= 0x3f800000) { /* |x| >= 1, or NaN */
+        if (ix == 0x3f800000) return hx >> 31 ? 2 * pio2_hi + 0x1p-120f : 0;
+        return (x - x) / (x - x);
+    }
+    if (ix < 0x3f000000) { /* |x| < 0.5 */
+        if (ix <= 0x32800000) return pio2_hi + 0x1p-120f; /* |x| < 2^-26 */
+        return pio2_hi - (x - (pio2_lo - x * acos_ratio(x * x)));
+    }
+    if (hx >> 31) { /* x < -0.5 */
+        float z = (1 + x) * 0.5f, s = sqrtf(z), t = acos_ratio(z) * s - pio2_lo;
+        return 2 * (pio2_hi - (s + t));
+    }
+    /* x > 0.5 */
+    float z = (1 - x) * 0.5f, s = sqrtf(z), df;
+    uint32_t hs;
+    memcpy(&hs, &s, sizeof hs);
+    hs &= 0xfffff000;
+    memcpy(&df, &hs, sizeof df);
+    float c = (z - df * df) / (s + df);
+    float t = acos_ratio(z) * s + c;
+    return 2 * (df + t);
+}
 
 /* Share of the circle's area below the surface at height `top`. */
 static float submerged(const PeBody *b, float top)
@@ -15,7 +70,7 @@ static float submerged(const PeBody *b, float top)
     float d = (b->y - top) / b->radius; /* centre above the surface, in radii */
     if (d <= -1) return 1;
     if (d >= 1) return 0;
-    return (acosf(d) - d * sqrtf(1 - d * d)) / PE_PI;
+    return (portable_acosf(d) - d * sqrtf(1 - d * d)) / PE_PI;
 }
 
 static bool in_zone(const PeZone *z, const PeBody *b)

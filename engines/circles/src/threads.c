@@ -9,6 +9,40 @@
 #define _POSIX_C_SOURCE 200809L
 #include "internal.h"
 
+#ifdef PE_NO_THREADS
+/* Built without threads (the web build without pthreads; see internal.h). The same
+ * functions run every part on the caller, so results are those of one thread. */
+
+int pe_set_threads(PeWorld *w, int count)
+{
+    (void)count;
+    w->threads = 1;
+    return 1;
+}
+
+void pe__threads_begin(PeWorld *w)
+{
+    w->usingPool = false;
+}
+
+void pe__threads_end(PeWorld *w)
+{
+    w->usingPool = false;
+}
+
+void pe__parallel(PeWorld *w, PeRangeFn *fn, const void *arg, int first, int last, int least)
+{
+    (void)least;
+    if (last > first) fn(w, arg, first, last);
+}
+
+void pe__parallel_parts(PeWorld *w, PeRangeFn *fn, const void *arg, const int *bound)
+{
+    fn(w, arg, bound[0], bound[w->threads > 1 ? w->threads : 1]);
+}
+
+#else
+
 #include <pthread.h>
 #include <sched.h>
 #include <stdatomic.h>
@@ -142,6 +176,9 @@ void pe__parallel(PeWorld *w, PeRangeFn *fn, const void *arg, int first, int las
 
 void pe__parallel_parts(PeWorld *w, PeRangeFn *fn, const void *arg, const int *bound)
 {
+    /* threads is 0 straight after pe_init(), which means one */
     if (w->usingPool) run_job(w, fn, arg, bound, w->threads);
-    else fn(w, arg, bound[0], bound[w->threads]);
+    else fn(w, arg, bound[0], bound[w->threads > 1 ? w->threads : 1]);
 }
+
+#endif /* PE_NO_THREADS */

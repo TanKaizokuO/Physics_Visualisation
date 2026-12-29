@@ -207,6 +207,10 @@ void pe_step(PeWorld *w)
     pe__grid_build(w);
     double t1 = now_ms();
 
+    /* Band mode threads pair finding as well, so it keeps the workers until the solve
+     * is done. Otherwise the solve takes them for itself. */
+    bool hold = w->bands > 0;
+    if (hold) pe__threads_begin(w);
     pe__find_contacts(w);
     if (w->wakePending) {
         /* Something is about to hit a sleeping pile: wake it first, so that the
@@ -219,6 +223,7 @@ void pe_step(PeWorld *w)
     double t2 = now_ms();
 
     pe__solve(w);
+    if (hold) pe__threads_end(w);
     double t3 = now_ms();
 
     pe__cache_store(w);

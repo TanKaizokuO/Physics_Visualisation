@@ -1,7 +1,9 @@
 /* Headless benchmarks. The first columns are CPU time, which other programs on the
  * machine hardly affect; "wall" is real time and includes any interruptions. Pin to one fast core: taskset -c 0 ./build/bench
  * With no scene named runs them all. -t N uses N threads: CPU time then adds up all
- * of them, so compare wall50, the typical real time of a step. */
+ * of them, so compare wall50, the typical real time of a step. -b N turns on band mode
+ * with N bands (pe_set_solver_bands); compare band runs only with each other, as band
+ * mode does the work in another order and so reaches slightly different states. */
 #include "pe.h"
 
 #include <math.h>
@@ -13,7 +15,7 @@
 static PeWorld w;
 static float ms[20000], wall[20000];
 static uint32_t rng_state;
-static int threads = 1;
+static int threads = 1, bands = 0;
 
 static float rnd(float lo, float hi)
 {
@@ -48,6 +50,15 @@ static double rms_speed_mm(void)
 }
 static void print_colors(void)
 {
+    if (w.bands > 0 && w.bandsReady) {
+        int inner = w.groupStart[w.bands], far = w.groupStart[2 * w.bands - 1];
+        int batches = 0;
+        for (int g = 0; g < 2 * w.bands; g++)
+            batches += w.groupColorStart[g][PE_COLORS + 1] - w.groupColorStart[g][0];
+        printf("  %d bands: %d inner, %d border and %d far contacts in %d batches\n", w.bands, inner,
+               far - inner, w.contactCount - far, batches);
+        return;
+    }
     printf("  batches per colour:");
     for (int c = 0; c < PE_COLORS; c++)
         if (w.colorCount[c]) printf(" %d", w.colorStart[c + 1] - w.colorStart[c]);
@@ -57,6 +68,7 @@ static void print_colors(void)
 static float measure(const char *name, int steps)
 {
     pe_set_threads(&w, threads);
+    pe_set_solver_bands(&w, bands);
     double grid = 0, contact = 0, solve = 0, sleep = 0, total = 0;
     int most = 0, dropped = 0;
     for (int i = 0; i < steps; i++) {
@@ -158,8 +170,17 @@ int main(int argc, char **argv)
     static const struct { const char *name; void (*run)(void); } scene[] = {
         {"rain", rain}, {"settled", settled}, {"asleep", sleeping}, {"gas", gas}, {"scaling", scaling}};
     int named = 1;
-    if (argc > 2 && strcmp(argv[1], "-t") == 0) threads = atoi(argv[2]), named = 3;
+    while (named + 1 < argc && argv[named][0] == '-') {
+        if (strcmp(argv[named], "-t") == 0) threads = atoi(argv[named + 1]);
+        else if (strcmp(argv[named], "-b") == 0) bands = atoi(argv[named + 1]);
+        else {
+            printf("usage: bench [-t THREADS] [-b BANDS] [scene...]\n");
+            return 1;
+        }
+        named += 2;
+    }
     printf("%d threads, ", threads);
+    if (bands > 0) printf("%d bands, ", bands);
     printf("world size %.2f MiB, step budget 16.67 ms\n", (double)sizeof(PeWorld) / 1048576);
     printf("%-16s %6s %8s | %6s %6s %6s %6s %6s | %5s %5s %5s %5s | %6s %7s %7s\n", "scene", "bodies", "contacts",
            "mean", "p50", "p99", "wall50", "wall99", "grid", "pairs", "solve", "sleep", "lap mm", "rms mm", "dropped");

@@ -7,7 +7,11 @@
  * Restitution is applied once at the end of the step.
  *
  * Contacts are coloured so that no two of one colour share a moving body. Those
- * can be solved in any order with the same result, which allows 8 at a time. */
+ * can be solved in any order with the same result, which allows 8 at a time.
+ *
+ * Band mode (src/bands.c) colours and solves each group of contacts on its own: a
+ * thread solves all colours of its bands without waiting for the others, then the
+ * contacts between bands are solved, again by group, in a fixed order. */
 #include "internal.h"
 
 #include <math.h>
@@ -24,6 +28,13 @@
 #define MIN_COLOR 32         /* colours with fewer contacts join the leftovers */
 #define BOUNCE_TIME 0.1f     /* impacts slower than gravity adds in this time don't
                               * bounce (about 1 m/s on Earth), so piles come to rest */
+#define BAND_MIN_COLOR 4     /* in band mode a small colour costs no barrier, only a part-
+                              * filled batch, so far fewer join the leftovers (not measured) */
+#define BORDER_SHIFT 16      /* band mode: border and far groups keep their colours in the
+                              * top half of colorsUsed, apart from the inner colours */
+
+_Static_assert(PE_MAX_BATCHES >= PE_MAX_CONTACTS / PE_LANES + PE_MAX_GROUPS * (PE_COLORS + 1),
+               "band mode needs a part-filled batch per colour and group");
 
 /* Implicit spring-damper as solver coefficients: stable at any stiffness. */
 typedef struct Soft {
@@ -49,6 +60,7 @@ typedef struct Pass {
     float fixMost; /* furthest that one pass may push */
     float h;       /* substep length */
     bool wide;     /* use SIMD */
+    const uint16_t *bodies; /* the awake bodies, for accelerate() and move() */
 } Pass;
 
 static void warm_lane(PeWorld *w, const PeBatch *c, int i)
@@ -340,53 +352,63 @@ static void run_colors(PeWorld *w, PeRangeFn *fn, const Pass *p)
     }
 }
 
-/* Give every contact the first colour that neither of its bodies has yet. */
-static void color_contacts(PeWorld *w)
+/* Give each of contacts first to last - 1 the first colour that neither of its bodies
+ * has yet, and count them by colour. The colours live in bits `shift` and up of each
+ * body's colorsUsed; colour PE_COLORS means none was free (the leftovers). */
+static void color_range(PeWorld *w, int first, int last, int *count, int shift)
 {
-    memset(w->colorsUsed, 0, (size_t)w->slotCount * sizeof w->colorsUsed[0]);
-    memset(w->colorCount, 0, sizeof w->colorCount);
-    for (int i = 0; i < w->contactCount; i++) {
+    memset(count, 0, (PE_COLORS + 1) * sizeof *count);
+    for (int i = first; i < last; i++) {
         const PeContact *c = &w->contact[i];
         uint32_t none = 0;
         uint32_t *a = w->body[c->a].invMass > 0 ? &w->colorsUsed[c->a] : &none;
         uint32_t *b = w->body[c->b].invMass > 0 ? &w->colorsUsed[c->b] : &none;
-        uint32_t open = ~(*a | *b);
+        uint32_t open = ~((*a | *b) >> shift);
         int color = __builtin_ctz(open | 1u << PE_COLORS);
-        *a |= 1u << color;
-        *b |= 1u << color;
+        if (color < PE_COLORS) {
+            *a |= 1u << (color + shift);
+            *b |= 1u << (color + shift);
+        }
         w->colorOf[i] = (uint8_t)color;
-        w->colorCount[color]++;
+        count[color]++;
     }
 }
 
-static void fill_batches(PeWorld *w)
+static void color_contacts(PeWorld *w)
+{
+    memset(w->colorsUsed, 0, (size_t)w->slotCount * sizeof w->colorsUsed[0]);
+    color_range(w, 0, w->contactCount, w->colorCount, 0);
+}
+
+/* Copy contacts first to last - 1 into batches by colour, starting at batch start[0].
+ * Colours with fewer than `least` contacts join the leftovers. Fills start[1..]. */
+static void fill_range(PeWorld *w, int first, int last, int *count, int *start, int least)
 {
     int next[PE_COLORS + 1]; /* lane to fill, counted over all batches */
-    uint8_t group[PE_COLORS + 1];
+    uint8_t into[PE_COLORS + 1];
     for (int c = 0; c <= PE_COLORS; c++) {
-        bool small = c < PE_COLORS && w->colorCount[c] < MIN_COLOR;
-        group[c] = (uint8_t)(small ? PE_COLORS : c);
+        bool small = c < PE_COLORS && count[c] < least;
+        into[c] = (uint8_t)(small ? PE_COLORS : c);
         if (!small) continue;
-        w->colorCount[PE_COLORS] += w->colorCount[c];
-        w->colorCount[c] = 0;
+        count[PE_COLORS] += count[c];
+        count[c] = 0;
     }
-    w->colorStart[0] = 0;
     for (int c = 0; c <= PE_COLORS; c++) {
-        int first = w->colorStart[c], count = w->colorCount[c];
-        next[c] = first * PE_LANES;
-        w->colorStart[c + 1] = first + (count + PE_LANES - 1) / PE_LANES;
-        if (count % PE_LANES == 0) continue;
+        int from = start[c], n = count[c];
+        next[c] = from * PE_LANES;
+        start[c + 1] = from + (n + PE_LANES - 1) / PE_LANES;
+        if (n % PE_LANES == 0) continue;
         /* Unused lanes link a wall to itself, which does nothing. */
-        PeBatch *last = &w->batch[w->colorStart[c + 1] - 1];
-        memset(last, 0, sizeof *last);
+        PeBatch *tail = &w->batch[start[c + 1] - 1];
+        memset(tail, 0, sizeof *tail);
         for (int i = 0; i < PE_LANES; i++) {
-            last->a[i] = last->b[i] = PE_WALL_LEFT;
-            last->contact[i] = -1;
+            tail->a[i] = tail->b[i] = PE_WALL_LEFT;
+            tail->contact[i] = -1;
         }
     }
-    for (int i = 0; i < w->contactCount; i++) {
+    for (int i = first; i < last; i++) {
         const PeContact *c = &w->contact[i];
-        int at = next[group[w->colorOf[i]]]++, l = at % PE_LANES;
+        int at = next[into[w->colorOf[i]]]++, l = at % PE_LANES;
         PeBatch *b = &w->batch[at / PE_LANES];
         b->a[l] = c->a;
         b->b[l] = c->b;
@@ -406,6 +428,12 @@ static void fill_batches(PeWorld *w)
     }
 }
 
+static void fill_batches(PeWorld *w)
+{
+    w->colorStart[0] = 0;
+    fill_range(w, 0, w->contactCount, w->colorCount, w->colorStart, MIN_COLOR);
+}
+
 /* Contacts are found row by row, so their order is roughly their place in the
  * world. Every colour is cut at the same contacts: each thread then keeps to its
  * own band of the world, and only bodies on the borders move between cores. */
@@ -422,9 +450,11 @@ static void split_colors(PeWorld *w)
     }
 }
 
-static void store_impulses(PeWorld *w)
+/* Batches first to last - 1 hand their impulses back to their contacts. */
+static void store_range(PeWorld *w, const void *arg, int first, int last)
 {
-    for (int n = 0; n < w->colorStart[PE_COLORS + 1]; n++) {
+    (void)arg;
+    for (int n = first; n < last; n++) {
         const PeBatch *b = &w->batch[n];
         for (int i = 0; i < PE_LANES && b->contact[i] >= 0; i++) {
             PeContact *c = &w->contact[b->contact[i]];
@@ -433,6 +463,126 @@ static void store_impulses(PeWorld *w)
             c->total = b->total[i];
         }
     }
+}
+
+static void store_impulses(PeWorld *w)
+{
+    store_range(w, NULL, 0, w->colorStart[PE_COLORS + 1]);
+}
+
+/* ---- band mode ---- */
+
+/* Colour and batch one group. Inner groups of different bands touch different bodies,
+ * so threads may do them at the same time. */
+static void prepare_group(PeWorld *w, int g, int shift)
+{
+    int first = w->groupStart[g], last = w->groupStart[g + 1];
+    color_range(w, first, last, w->groupColorCount[g], shift);
+    fill_range(w, first, last, w->groupColorCount[g], w->groupColorStart[g], BAND_MIN_COLOR);
+}
+
+static void prepare_inner(PeWorld *w, const void *arg, int first, int last)
+{
+    (void)arg;
+    for (int b = first; b < last; b++) prepare_group(w, b, 0);
+}
+
+static void prepare_bands(PeWorld *w)
+{
+    /* Each group gets room for its worst case, so threads need not wait to learn where
+     * their batches go. Between groups some batches stay unused. */
+    int groups = 2 * w->bands, at = 0;
+    for (int g = 0; g < groups; g++) {
+        w->groupColorStart[g][0] = at;
+        at += (w->groupStart[g + 1] - w->groupStart[g]) / PE_LANES + PE_COLORS + 1;
+    }
+    memset(w->colorsUsed, 0, (size_t)w->slotCount * sizeof w->colorsUsed[0]);
+    pe__parallel_parts(w, prepare_inner, NULL, w->bandPart);
+    /* Border and far groups share bodies with the inner ones, so they come after. They
+     * are small: a band border is a few columns of bodies. */
+    for (int g = w->bands; g < groups; g++) prepare_group(w, g, BORDER_SHIFT);
+    /* The plain solver's layout is not used: empty it so nothing reads stale batches. */
+    memset(w->colorCount, 0, sizeof w->colorCount);
+    memset(w->colorStart, 0, sizeof w->colorStart);
+}
+
+/* One group, start to end, always in the same order: leftovers one at a time, then the
+ * colours. Whichever thread runs it, it gives the same bits. */
+static void solve_group(PeWorld *w, int g, PeRangeFn *fn, const Pass *p)
+{
+    const int *start = w->groupColorStart[g];
+    Pass one = *p, wide = *p;
+    one.wide = false;
+    wide.wide = WIDE(w);
+    fn(w, &one, start[PE_COLORS], start[PE_COLORS + 1]);
+    for (int c = 0; c < PE_COLORS; c++) {
+        if (w->reverseSolve)
+            for (int n = start[c + 1] - 1; n >= start[c]; n--) fn(w, &wide, n, n + 1);
+        else fn(w, &wide, start[c], start[c + 1]);
+    }
+}
+
+typedef struct GroupWork {
+    PeRangeFn *fn;
+    const void *arg;
+    int parity; /* borders: 0 for the even ones, 1 for the odd ones */
+} GroupWork;
+
+static void solve_inner(PeWorld *w, const void *arg, int first, int last)
+{
+    const GroupWork *job = arg;
+    for (int b = first; b < last; b++) solve_group(w, b, job->fn, job->arg);
+}
+
+/* Border k joins bands k and k + 1, so borders two apart share no moving body. */
+static void solve_borders(PeWorld *w, const void *arg, int first, int last)
+{
+    const GroupWork *job = arg;
+    for (int i = first; i < last; i++) solve_group(w, w->bands + 2 * i + job->parity, job->fn, job->arg);
+}
+
+static bool borders_busy(const PeWorld *w, int parity)
+{
+    for (int k = parity; k < w->bands - 1; k += 2) {
+        const int *start = w->groupColorStart[w->bands + k];
+        if (start[PE_COLORS + 1] > start[0]) return true;
+    }
+    return false;
+}
+
+/* A pass over all contacts in band mode: every band at once, then the even borders,
+ * the odd ones, and the far group. Three barriers instead of one per colour. */
+static void run_bands(PeWorld *w, PeRangeFn *fn, const Pass *p)
+{
+    int borders = w->bands - 1;
+    GroupWork job = {fn, p, 0};
+    pe__parallel_parts(w, solve_inner, &job, w->bandPart);
+    for (int parity = 0; parity < 2; parity++) {
+        job.parity = parity;
+        if (borders_busy(w, parity)) pe__parallel(w, solve_borders, &job, 0, (borders + 1 - parity) / 2, 1);
+    }
+    solve_group(w, 2 * w->bands - 1, fn, p);
+}
+
+/* Work on every group's batches that does not care about order (filling in or reading
+ * back values): any thread may take any group. */
+static void group_batches(PeWorld *w, const void *arg, int first, int last)
+{
+    const GroupWork *job = arg;
+    for (int g = first; g < last; g++)
+        job->fn(w, job->arg, w->groupColorStart[g][0], w->groupColorStart[g][PE_COLORS + 1]);
+}
+
+static void each_batch(PeWorld *w, PeRangeFn *fn, const void *arg)
+{
+    GroupWork job = {fn, arg, 0};
+    pe__parallel_parts(w, group_batches, &job, w->groupPart);
+}
+
+static void run_passes(PeWorld *w, PeRangeFn *fn, const Pass *p, bool banded)
+{
+    if (banded) run_bands(w, fn, p);
+    else run_colors(w, fn, p);
 }
 
 /* ---- bouncing ---- */
@@ -458,23 +608,11 @@ static void report_hit(PeWorld *w, const PeContact *c)
     };
 }
 
-/* Every contact that took load during the step is solved together, so that it
- * leaves at -e times the speed it came in with. Doing this against the speeds at
- * the start of the step is what conserves energy at e = 1: the work done by each
- * impulse is proportional to (speed in + speed out), which is then zero. It needs
- * the contacts to agree with each other, hence several passes when e is high. */
-static void bounce(PeWorld *w)
+/* Batches first to last - 1 get the masses and rebound speeds of the final bounce. */
+static void setup_bounce(PeWorld *w, const void *arg, int first, int last)
 {
-    float slowest = BOUNCE_TIME * hypotf(w->gravityX, w->gravityY), top = 0;
-    for (int i = 0; i < w->contactCount; i++) {
-        const PeContact *c = &w->contact[i];
-        if (c->total == 0 || c->approach >= 0) continue;
-        if (c->approach <= -w->hitSpeed) report_hit(w, c);
-        if (c->approach < -slowest) top = pe_maxf(top, restitution(w, c));
-    }
-    if (top <= 0) return;
-
-    for (int n = 0; n < w->colorStart[PE_COLORS + 1]; n++) {
+    float slowest = *(const float *)arg;
+    for (int n = first; n < last; n++) {
         PeBatch *b = &w->batch[n];
         for (int i = 0; i < PE_LANES && b->contact[i] >= 0; i++) {
             const PeContact *c = &w->contact[b->contact[i]];
@@ -483,10 +621,34 @@ static void bounce(PeWorld *w)
             b->k[i] = fast ? -restitution(w, c) * c->approach : 0;
         }
     }
+}
+
+/* Every contact that took load during the step is solved together, so that it
+ * leaves at -e times the speed it came in with. Doing this against the speeds at
+ * the start of the step is what conserves energy at e = 1: the work done by each
+ * impulse is proportional to (speed in + speed out), which is then zero. It needs
+ * the contacts to agree with each other, hence several passes when e is high. */
+static void bounce(PeWorld *w, bool banded)
+{
+    /* UP-5: a plain square root, not hypotf(), which C libraries may round differently
+     * (native against web). This changed the state hashes once. */
+    float g2 = w->gravityX * w->gravityX + w->gravityY * w->gravityY;
+    float slowest = BOUNCE_TIME * sqrtf(g2), top = 0;
+    for (int i = 0; i < w->contactCount; i++) {
+        const PeContact *c = &w->contact[i];
+        if (c->total == 0 || c->approach >= 0) continue;
+        if (c->approach <= -w->hitSpeed) report_hit(w, c);
+        if (c->approach < -slowest) top = pe_maxf(top, restitution(w, c));
+    }
+    if (top <= 0) return;
+
+    if (banded) each_batch(w, setup_bounce, &slowest);
+    else setup_bounce(w, &slowest, 0, w->colorStart[PE_COLORS + 1]);
     int passes = 1 + (int)ceilf(7 * pe_minf(top, 1));
     const Pass p = {0};
-    for (int pass = 0; pass < passes; pass++) run_colors(w, bounce_batches, &p);
-    store_impulses(w);
+    for (int pass = 0; pass < passes; pass++) run_passes(w, bounce_batches, &p, banded);
+    if (banded) each_batch(w, store_range, NULL);
+    else store_impulses(w);
 }
 
 /* ---- links ---- */
@@ -591,17 +753,19 @@ static void solve_drag(PeWorld *w, float h, bool warm)
 
 /* ---- step ---- */
 
-/* These two take a range of w->awake, for the same reason as the batch passes. */
+/* These two take a range of p->bodies (w->awake, or w->bandBody in band mode), for the
+ * same reason as the batch passes. */
 #define MIN_BODIES 512
 
 static void accelerate(PeWorld *w, const void *arg, int first, int last)
 {
-    float h = ((const Pass *)arg)->h;
+    const Pass *p = arg;
+    float h = p->h;
     float spinKeep = 1 / (1 + h * w->angularDamping);
     float keep = 1 / (1 + h * w->linearDamping);
     float gx = w->gravityX * h, gy = w->gravityY * h;
     for (int n = first; n < last; n++) {
-        PeBody *b = &w->body[w->awake[n]];
+        PeBody *b = &w->body[p->bodies[n]];
         b->vx = (b->vx + gx) * keep;
         b->vy = (b->vy + gy) * keep;
         b->spin *= spinKeep;
@@ -616,9 +780,10 @@ static void accelerate(PeWorld *w, const void *arg, int first, int last)
 
 static void move(PeWorld *w, const void *arg, int first, int last)
 {
-    float h = ((const Pass *)arg)->h;
+    const Pass *p = arg;
+    float h = p->h;
     for (int n = first; n < last; n++) {
-        int i = w->awake[n];
+        int i = p->bodies[n];
         PeBody *b = &w->body[i];
         b->x += b->vx * h;
         b->y += b->vy * h;
@@ -626,36 +791,54 @@ static void move(PeWorld *w, const void *arg, int first, int last)
     }
 }
 
+static void each_body(PeWorld *w, PeRangeFn *fn, const Pass *p, bool banded)
+{
+    if (banded) pe__parallel_parts(w, fn, p, w->bodyPart);
+    else pe__parallel(w, fn, p, 0, w->awakeCount, MIN_BODIES);
+}
+
 void pe__solve(PeWorld *w)
 {
     int substeps = pe_clampi(w->substeps, 1, 16);
     float h = PE_DT / (float)substeps, invH = 1 / h;
+    /* Band mode needs the groups made by the banded pair search of this step. */
+    bool banded = w->bands > 0 && w->bandsReady;
+    /* Band mode keeps the workers from pair finding on (see pe_step); otherwise take
+     * them only for the solve. */
+    bool own = !w->usingPool;
 
     prepare_links(w);
-    color_contacts(w);
-    fill_batches(w);
-    pe__threads_begin(w);
-    if (w->usingPool) split_colors(w);
-    const Pass before = {.invH = invH, .weight = 0, .fixMost = FIX_SPEED * h, .h = h};
-    const Pass after = {.invH = invH, .weight = 1, .fixMost = FIX_SPEED * h, .h = h};
+    if (banded) {
+        if (own) pe__threads_begin(w);
+        prepare_bands(w);
+    } else {
+        color_contacts(w);
+        fill_batches(w);
+        if (own) pe__threads_begin(w);
+        if (w->usingPool) split_colors(w);
+    }
+    const uint16_t *bodies = banded ? w->bandBody : w->awake;
+    const Pass before = {.invH = invH, .weight = 0, .fixMost = FIX_SPEED * h, .h = h, .bodies = bodies};
+    const Pass after = {.invH = invH, .weight = 1, .fixMost = FIX_SPEED * h, .h = h, .bodies = bodies};
     for (int s = 0; s < substeps; s++) {
-        pe__parallel(w, accelerate, &before, 0, w->awakeCount, MIN_BODIES);
+        each_body(w, accelerate, &before, banded);
         pe__apply_forces(w, h);
         solve_drag(w, h, true);
         solve_links(w, h, true);
-        run_colors(w, warm_batches, &before);
+        run_passes(w, warm_batches, &before, banded);
 
         solve_drag(w, h, false);
         solve_links(w, h, false);
-        run_colors(w, solve_batches, &before);
+        run_passes(w, solve_batches, &before, banded);
 
-        pe__parallel(w, move, &before, 0, w->awakeCount, MIN_BODIES);
+        each_body(w, move, &before, banded);
         fix_link_lengths(w);
         solve_links(w, h, false);
-        run_colors(w, solve_batches, &after);
+        run_passes(w, solve_batches, &after, banded);
     }
-    store_impulses(w);
-    bounce(w);
-    pe__threads_end(w);
+    if (banded) each_batch(w, store_range, NULL);
+    else store_impulses(w);
+    bounce(w, banded);
+    if (own) pe__threads_end(w);
     break_links(w, h);
 }

@@ -37,8 +37,11 @@ PeId pe_add_link(PeWorld *w, const PeLinkDef *def)
     pe__flag_wake(w, b);
     pe__wake_flagged(w);
     if (l->length <= 0) {
+        /* UP-5: sqrtf rather than hypotf, whose rounding differs between C libraries
+         * (native against web). This changed the state hashes once. */
         const PeBody *A = &w->body[l->a], *B = &w->body[b];
-        l->length = hypotf(B->x - A->x - l->ox, B->y - A->y - l->oy);
+        float dx = B->x - A->x - l->ox, dy = B->y - A->y - l->oy;
+        l->length = sqrtf(dx * dx + dy * dy);
     }
     return ((uint32_t)gen << 16) | (uint32_t)i;
 }
@@ -97,7 +100,7 @@ PeId pe_pick(PeWorld *w, float x, float y)
     float bestD = INFINITY;
     for (int i = 0; i < n; i++) {
         const PeBody *b = pe_get(w, found[i]);
-        float d = hypotf(b->x - x, b->y - y);
+        float dx = b->x - x, dy = b->y - y, d = sqrtf(dx * dx + dy * dy); /* UP-5, as above */
         if (d < bestD) {
             bestD = d;
             best = found[i];

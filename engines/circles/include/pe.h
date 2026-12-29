@@ -31,7 +31,13 @@
 #define PE_CACHE_SIZE (1 << PE_CACHE_BITS)
 #define PE_LANES 8   /* contacts solved together */
 #define PE_COLORS 16 /* groups of contacts that share no moving body */
-#define PE_MAX_BATCHES (PE_MAX_CONTACTS / PE_LANES + PE_COLORS + 1)
+#define PE_MAX_BANDS 16 /* see pe_set_solver_bands() */
+/* Band mode solves up to 2 * PE_MAX_BANDS groups of contacts (inner, border, far), each
+ * with its own colours. */
+#define PE_MAX_GROUPS (2 * PE_MAX_BANDS)
+#define PE_BAND_WAKES 256 /* sleepers one band may wake while threads search (see contact.c) */
+/* Each colour of each group may end in a part-filled batch. */
+#define PE_MAX_BATCHES (PE_MAX_CONTACTS / PE_LANES + (PE_COLORS + 1) * PE_MAX_GROUPS)
 
 #define PE_MIN_RADIUS 0.05f
 #define PE_MAX_RADIUS 2.0f
@@ -249,7 +255,12 @@ typedef struct PeWorld {
     int colorPart[PE_COLORS][PE_MAX_THREADS + 1]; /* where each thread's batches start */
     uint8_t colorOf[PE_MAX_CONTACTS];
     uint32_t colorsUsed[PE_MAX_BODIES];
-    _Alignas(64) PeBatch batch[PE_MAX_BATCHES];
+    union {
+        _Alignas(64) PeBatch batch[PE_MAX_BATCHES];
+        /* Band mode only: pair finding writes each band's contacts here first. The
+         * batches are rebuilt from the contacts afterwards, so the memory is free. */
+        PeContact found[PE_MAX_BATCHES * sizeof(PeBatch) / sizeof(PeContact)];
+    };
     bool scalarSolve, reverseSolve; /* for tests: no SIMD; colours back to front */
     int threads;    /* set with pe_set_threads(); 0 and 1 both mean no extra ones */
     bool usingPool; /* only true inside pe_step() */
@@ -257,6 +268,31 @@ typedef struct PeWorld {
     PeHit hit[PE_MAX_HITS]; /* impacts from the last pe_step() */
 
     struct { bool active; uint16_t slot; float tx, ty, jx, jy; } drag;
+
+    /* Band mode (pe_set_solver_bands; src/bands.c). Rebuilt by every step. */
+    int bands;       /* 0 = off */
+    bool bandsReady; /* everything below matches the current contacts */
+    int bandColumn[PE_GRID_LEVELS][PE_MAX_BANDS + 1]; /* first grid column of each band */
+    int bandBodyStart[PE_MAX_BANDS + 1]; /* band b's awake bodies: bandBody[start[b]..start[b + 1]) */
+    int bandPart[PE_MAX_THREADS + 1];    /* first band of each thread */
+    int bodyPart[PE_MAX_THREADS + 1];    /* where each thread's bodies start in bandBody */
+    int groupPart[PE_MAX_THREADS + 1];   /* first group of each thread, for work any split will do */
+    /* Contacts sorted by group: group g is contact[groupStart[g]..groupStart[g + 1]). Group
+     * b < bands holds the contacts that move bodies of band b only, bands + k those that join
+     * bands k and k + 1, and 2 * bands - 1 the rest. Colours as in colorStart, per group. */
+    int groupStart[PE_MAX_GROUPS + 1];
+    int groupColorCount[PE_MAX_GROUPS][PE_COLORS + 1];
+    int groupColorStart[PE_MAX_GROUPS][PE_COLORS + 2];
+    /* Each band's search: its stretch of `found`, how many it found and where they belong */
+    int foundStart[PE_MAX_BANDS], foundRoom[PE_MAX_BANDS], foundCount[PE_MAX_BANDS];
+    int foundGroups[PE_MAX_BANDS][PE_MAX_GROUPS];
+    int foundWakes[PE_MAX_BANDS];
+    bool foundFailed[PE_MAX_BANDS];
+    uint16_t foundWake[PE_MAX_BANDS][PE_BAND_WAKES];
+    uint16_t bandBody[PE_MAX_BODIES];
+    uint8_t bandOf[PE_MAX_BODIES];       /* band of each awake body */
+    uint8_t columnBand[PE_MAX_CELLS];    /* band of each column of the finest grid level */
+    uint16_t columnBodies[PE_MAX_CELLS]; /* awake bodies per column, for placing the cuts */
 } PeWorld;
 
 /* World. pe_init returns false if the box needs more than PE_MAX_CELLS cells. */
@@ -267,6 +303,14 @@ void pe_step(PeWorld *w);
  * (see CLAUDE.md). Results are the same for any count. pe_init() goes back to one. Worlds may
  * be stepped at the same time from different threads, but share the workers. */
 int pe_set_threads(PeWorld *w, int count);
+/* Band mode, off (0) by default and after pe_init(). Cuts the world into `bands` upright
+ * strips holding about the same number of awake bodies (piles are wider than tall). Each
+ * thread finds the pairs of, and solves, whole bands without waiting for the others; the
+ * contacts that cross from one band into another are solved after them, in a fixed order.
+ * Results are the same for every thread count, 1 included, but differ from band mode off
+ * and between band counts. Pick a count that your thread counts divide, such as 12.
+ * Returns the count in use, clamped to [0, PE_MAX_BANDS]. Speedup not yet measured. */
+int pe_set_solver_bands(PeWorld *w, int bands);
 uint64_t pe_hash(const PeWorld *w); /* fingerprint of the full motion state */
 double pe_energy(const PeWorld *w); /* kinetic + gravitational, joules */
 
