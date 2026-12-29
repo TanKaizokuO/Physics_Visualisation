@@ -11,6 +11,10 @@ enum { PE_ALIVE = 1, PE_ASLEEP = 2, PE_FRESH = 4, PE_BLOCKED = 8 };
 #define PE_CELL (2.0f * PE_MAX_RADIUS + PE_PAIR_REACH + PE_SKIN)
 #define PE_PI 3.14159265358979f
 
+_Static_assert(PE_SLOTS <= 65536, "slots are stored in 16 bits");
+_Static_assert(PE_MAX_CELLS <= 65536, "cells are stored in 16 bits");
+_Static_assert(PE_CACHE_SIZE > PE_MAX_CONTACTS, "a full cache would loop for ever");
+
 static inline float pe_minf(float a, float b) { return a < b ? a : b; }
 static inline float pe_maxf(float a, float b) { return a > b ? a : b; }
 static inline int pe_clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }

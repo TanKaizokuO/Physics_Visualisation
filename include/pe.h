@@ -13,8 +13,9 @@
 
 #define PE_DT (1.0f / 60.0f)
 
-#define PE_MAX_BODIES 16384
-#define PE_MAX_CONTACTS 65536
+#define PE_MAX_BODIES 32768 /* slots are 16-bit, static ones included */
+/* Touching circles average at most 3 contacts each; the rest is for predicted ones. */
+#define PE_MAX_CONTACTS 114688
 #define PE_MAX_CELLS 16384
 #define PE_MAX_SEGMENTS 256
 #define PE_MAX_LINKS 4096
@@ -23,8 +24,11 @@
 #define PE_MAX_ATTRACTORS 16
 #define PE_MAX_ZONES 16
 #define PE_MAX_MOTORS 256
-#define PE_CACHE_BITS 17
+#define PE_CACHE_BITS 17 /* the cache must stay larger than PE_MAX_CONTACTS */
 #define PE_CACHE_SIZE (1 << PE_CACHE_BITS)
+#define PE_LANES 8   /* contacts solved together */
+#define PE_COLORS 16 /* groups of contacts that share no moving body */
+#define PE_MAX_BATCHES (PE_MAX_CONTACTS / PE_LANES + PE_COLORS + 1)
 
 #define PE_MIN_RADIUS 0.1f
 #define PE_MAX_RADIUS 0.2f
@@ -70,6 +74,16 @@ typedef struct PeContact {
     float total;    /* normal impulse over the whole step */
     float approach; /* normal velocity at impact; negative = closing */
 } PeContact;
+
+/* Solver's copy of up to 8 contacts, laid out for SIMD. */
+typedef struct PeBatch {
+    uint16_t a[PE_LANES], b[PE_LANES];
+    int32_t contact[PE_LANES]; /* index in PeWorld.contact; -1 for an unused lane */
+    float nx[PE_LANES], ny[PE_LANES];
+    float k[PE_LANES]; /* the rebound speed during the final bounce passes */
+    float normalMass[PE_LANES], tangentMass[PE_LANES], friction[PE_LANES];
+    float jn[PE_LANES], jt[PE_LANES], surface[PE_LANES], total[PE_LANES];
+} PeBatch;
 
 typedef struct PeSegment {
     float ax, ay, bx, by;
@@ -169,7 +183,7 @@ typedef struct PeWorld {
     PeStats stats;
 
     /* Bodies */
-    PeBody body[PE_SLOTS];
+    _Alignas(64) PeBody body[PE_SLOTS];
     float angle[PE_MAX_BODIES];
     uint8_t material[PE_SLOTS];
     uint8_t flags[PE_MAX_BODIES];
@@ -215,6 +229,16 @@ typedef struct PeWorld {
     PeContact contact[PE_MAX_CONTACTS];
     uint32_t cacheKey[PE_CACHE_SIZE]; /* 0 = empty */
     struct { float jn, jt; } cacheVal[PE_CACHE_SIZE];
+
+    /* Contacts grouped by colour, rebuilt by every solve. Colour c is batches
+     * colorStart[c] to colorStart[c + 1]. The last group holds the leftovers, which
+     * may share bodies and so are solved one at a time. */
+    int colorCount[PE_COLORS + 1]; /* contacts */
+    int colorStart[PE_COLORS + 2]; /* batches */
+    uint8_t colorOf[PE_MAX_CONTACTS];
+    uint32_t colorsUsed[PE_MAX_BODIES];
+    _Alignas(64) PeBatch batch[PE_MAX_BATCHES];
+    bool scalarSolve, reverseSolve; /* for tests: no SIMD; colours back to front */
 
     PeHit hit[PE_MAX_HITS]; /* impacts from the last pe_step() */
 
