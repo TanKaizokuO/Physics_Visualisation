@@ -15,7 +15,9 @@
 
 #define PE_MAX_BODIES 16384
 #define PE_MAX_CONTACTS 65536
-#define PE_MAX_CELLS 16384
+#define PE_MAX_CELLS 16384 /* of the finest grid level */
+#define PE_GRID_LEVELS 4
+#define PE_GRID_CELLS (2 * PE_MAX_CELLS) /* all levels together */
 #define PE_MAX_SEGMENTS 256
 #define PE_MAX_LINKS 4096
 #define PE_MAX_HITS 4096
@@ -23,8 +25,8 @@
 #define PE_CACHE_BITS 17
 #define PE_CACHE_SIZE (1 << PE_CACHE_BITS)
 
-#define PE_MIN_RADIUS 0.1f
-#define PE_MAX_RADIUS 0.2f
+#define PE_MIN_RADIUS 0.05f
+#define PE_MAX_RADIUS 2.0f
 #define PE_MAX_SPEED 30.0f
 
 /* Static geometry lives in extra body slots with zero inverse mass, so the
@@ -115,8 +117,15 @@ typedef struct PeStats {
 } PeStats;
 
 typedef struct PeGridItem {
-    float x, y, r, reach; /* reach = how far the body can move in one step */
+    float x, y, r, vx, vy;
 } PeGridItem;
+
+/* One uniform grid for the bodies up to maxRadius that are too big for the level
+ * before it. Its cells are numbered from `first`, row by row. */
+typedef struct PeGridLevel {
+    float cell, invCell, maxRadius;
+    int cols, rows, first, count;
+} PeGridLevel;
 
 typedef struct PeWorld {
     /* Settings: change freely between steps. After editing a material or moving a
@@ -156,11 +165,12 @@ typedef struct PeWorld {
     PeSegment segment[PE_MAX_SEGMENTS];
     PeLink link[PE_MAX_LINKS];
 
-    /* Uniform grid, rebuilt by counting sort */
-    int cols, rows;
+    /* Layered uniform grid, rebuilt by one counting sort over all levels */
+    PeGridLevel level[PE_GRID_LEVELS];
     bool gridStale;
-    uint16_t cellStart[PE_MAX_CELLS + 1];
-    uint8_t cellAwake[PE_MAX_CELLS];
+    float topSpeed2; /* squared speed of the fastest body */
+    uint16_t cellStart[PE_GRID_CELLS + 1];
+    uint8_t cellAwake[PE_GRID_CELLS];
     uint16_t cellOf[PE_MAX_BODIES];
     uint16_t gridId[PE_MAX_BODIES];
     PeGridItem gridItem[PE_MAX_BODIES];

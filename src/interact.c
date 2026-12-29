@@ -63,21 +63,27 @@ const PeLink *pe_get_link(const PeWorld *w, PeId id)
 
 /* ---- queries ---- */
 
+#define ROUNDING 0.001f /* widens searches so that rounding can't lose a circle */
+
 int pe_query_circle(PeWorld *w, float x, float y, float r, PeId *out, int max)
 {
     pe__grid_refresh(w);
-    float e = r + PE_MAX_RADIUS;
-    int c0 = pe__col(w, x - e), c1 = pe__col(w, x + e);
-    int r0 = pe__row(w, y - e), r1 = pe__row(w, y + e);
     int n = 0;
-    for (int row = r0; row <= r1; row++) {
-        int first = w->cellStart[row * w->cols + c0], end = w->cellStart[row * w->cols + c1 + 1];
-        for (int at = first; at < end; at++) {
-            const PeGridItem *g = &w->gridItem[at];
-            float dx = g->x - x, dy = g->y - y, s = r + g->r;
-            if (dx * dx + dy * dy > s * s) continue;
-            if (n == max) return n;
-            out[n++] = pe_id_at(w, w->gridId[at]);
+    for (int l = 0; l < PE_GRID_LEVELS; l++) {
+        const PeGridLevel *g = &w->level[l];
+        if (g->count == 0) continue;
+        float e = r + g->maxRadius + ROUNDING;
+        int c0 = pe__col(g, x - e), c1 = pe__col(g, x + e);
+        int r0 = pe__row(g, y - e), r1 = pe__row(g, y + e);
+        for (int row = r0; row <= r1; row++) {
+            const uint16_t *start = &w->cellStart[g->first + row * g->cols];
+            for (int at = start[c0]; at < start[c1 + 1]; at++) {
+                const PeGridItem *q = &w->gridItem[at];
+                float dx = q->x - x, dy = q->y - y, s = r + q->r;
+                if (dx * dx + dy * dy > s * s) continue;
+                if (n == max) return n;
+                out[n++] = pe_id_at(w, w->gridId[at]);
+            }
         }
     }
     return n;
@@ -116,22 +122,26 @@ bool pe_raycast(PeWorld *w, float x0, float y0, float x1, float y1, PeRayHit *hi
     if (dx == 0 && dy == 0) return false;
     pe__grid_refresh(w);
 
-    int c0 = pe__col(w, pe_minf(x0, x1) - PE_MAX_RADIUS);
-    int c1 = pe__col(w, pe_maxf(x0, x1) + PE_MAX_RADIUS);
-    for (int c = c0; c <= c1; c++) {
-        int r0, r1;
-        if (!pe__column_rows(w, x0, y0, x1, y1, PE_MAX_RADIUS, c, &r0, &r1)) continue;
-        for (int r = r0; r <= r1; r++) {
-            int cell = r * w->cols + c;
-            for (int at = w->cellStart[cell]; at < w->cellStart[cell + 1]; at++) {
-                const PeGridItem *g = &w->gridItem[at];
-                float t = ray_circle(x0 - g->x, y0 - g->y, dx, dy, g->r);
-                if (t > best || (found && t == best)) continue;
-                best = t;
-                found = true;
-                *hit = (PeRayHit){.body = pe_id_at(w, w->gridId[at]), .segment = -1,
-                                  .nx = (x0 + dx * t - g->x) / g->r,
-                                  .ny = (y0 + dy * t - g->y) / g->r};
+    for (int l = 0; l < PE_GRID_LEVELS; l++) {
+        const PeGridLevel *g = &w->level[l];
+        if (g->count == 0) continue;
+        float e = g->maxRadius + ROUNDING;
+        int c0 = pe__col(g, pe_minf(x0, x1) - e), c1 = pe__col(g, pe_maxf(x0, x1) + e);
+        for (int c = c0; c <= c1; c++) {
+            int r0, r1;
+            if (!pe__column_rows(g, x0, y0, x1, y1, e, c, &r0, &r1)) continue;
+            for (int r = r0; r <= r1; r++) {
+                int cell = g->first + r * g->cols + c;
+                for (int at = w->cellStart[cell]; at < w->cellStart[cell + 1]; at++) {
+                    const PeGridItem *q = &w->gridItem[at];
+                    float t = ray_circle(x0 - q->x, y0 - q->y, dx, dy, q->r);
+                    if (t > best || (found && t == best)) continue;
+                    best = t;
+                    found = true;
+                    *hit = (PeRayHit){.body = pe_id_at(w, w->gridId[at]), .segment = -1,
+                                      .nx = (x0 + dx * t - q->x) / q->r,
+                                      .ny = (y0 + dy * t - q->y) / q->r};
+                }
             }
         }
     }

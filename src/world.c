@@ -16,12 +16,9 @@ bool pe_init(PeWorld *w, float width, float height)
 {
     memset(w, 0, sizeof *w);
     if (!(width > 0 && height > 0)) return false;
-    float cols = ceilf(width / PE_CELL), rows = ceilf(height / PE_CELL);
-    if (cols * rows > PE_MAX_CELLS) return false;
-    w->cols = (int)cols;
-    w->rows = (int)rows;
     w->width = width;
     w->height = height;
+    if (!pe__grid_init(w)) return false;
     w->gravityY = w->lastGravityY = -9.81f;
     w->angularDamping = 0.5f;
     w->hitSpeed = 1.0f;

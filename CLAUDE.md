@@ -13,4 +13,6 @@ Rules that are easy to break:
 - A sleeping body has `invMass == invInertia == 0`. Use `pe_mass()` when the real mass is needed.
 - A sleeping body may rest only on static geometry or other sleeping bodies (see `src/sleep.c`).
 - Overlap is fixed by moving positions, never through impulses (see `src/solver.c` for why).
-- Changing `PE_MAX_RADIUS` or `PE_PAIR_REACH` changes the grid cell size.
+- The grid has one level per size range (`level_radius` in `src/grid.c`); its last entry must be
+  `PE_MAX_RADIUS`. Anything that walks cells must visit every level with a `count`.
+- `PE_PAIR_REACH` sets the cell sizes. Faster pairs are found by `path_pairs` in `src/contact.c`.

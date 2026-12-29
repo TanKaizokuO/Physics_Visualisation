@@ -7,8 +7,11 @@
 enum { PE_ALIVE = 1, PE_ASLEEP = 2, PE_FRESH = 4 };
 
 #define PE_SKIN 0.02f      /* contacts are kept within this gap */
-#define PE_PAIR_REACH 0.2f /* most prediction distance for a pair in one step */
-#define PE_CELL (2.0f * PE_MAX_RADIUS + PE_PAIR_REACH + PE_SKIN)
+#define PE_PAIR_REACH 0.2f /* a pair closing by more than this in a step may start
+                            * beyond the neighbouring cells: see path_pairs() */
+#define PE_CELL_FOR(radius) (2.0f * (radius) + PE_PAIR_REACH + PE_SKIN)
+#define PE_SMALL_RADIUS 0.2f /* largest circle in the finest grid level */
+#define PE_CELL PE_CELL_FOR(PE_SMALL_RADIUS)
 #define PE_PI 3.14159265358979f
 
 static inline float pe_minf(float a, float b) { return a < b ? a : b; }
@@ -20,12 +23,21 @@ int pe__slot(const PeWorld *w, PeId id); /* -1 if stale */
 void pe__set_mass(PeWorld *w, int slot);
 
 /* grid.c */
+bool pe__grid_init(PeWorld *w); /* false if the world needs too many cells */
 void pe__grid_build(PeWorld *w);
 void pe__grid_refresh(PeWorld *w);
-int pe__col(const PeWorld *w, float x);
-int pe__row(const PeWorld *w, float y);
-bool pe__column_rows(const PeWorld *w, float ax, float ay, float bx, float by, float e,
+bool pe__column_rows(const PeGridLevel *g, float ax, float ay, float bx, float by, float e,
                      int col, int *r0, int *r1);
+
+/* Clamping first keeps the cast defined for any input. */
+static inline int pe__col(const PeGridLevel *g, float x)
+{
+    return (int)pe_minf(pe_maxf(x * g->invCell, 0), (float)(g->cols - 1));
+}
+static inline int pe__row(const PeGridLevel *g, float y)
+{
+    return (int)pe_minf(pe_maxf(y * g->invCell, 0), (float)(g->rows - 1));
+}
 
 /* contact.c */
 void pe__find_contacts(PeWorld *w);
