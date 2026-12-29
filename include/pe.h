@@ -1,0 +1,217 @@
+/* pe - a small 2D physics engine for circles (C11).
+ *
+ * Units are metres, kilograms and seconds. The world is a box from (0,0) to
+ * (width,height) with y pointing up. Nothing here allocates memory: declare a
+ * PeWorld as `static`, call pe_init() once, then pe_step() once per 1/60 s.
+ */
+#ifndef PE_H
+#define PE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define PE_DT (1.0f / 60.0f)
+
+#define PE_MAX_BODIES 16384
+#define PE_MAX_CONTACTS 65536
+#define PE_MAX_CELLS 16384
+#define PE_MAX_SEGMENTS 256
+#define PE_MAX_LINKS 4096
+#define PE_MAX_HITS 4096
+#define PE_MAX_MATERIALS 16
+#define PE_CACHE_BITS 17
+#define PE_CACHE_SIZE (1 << PE_CACHE_BITS)
+
+#define PE_MIN_RADIUS 0.1f
+#define PE_MAX_RADIUS 0.2f
+#define PE_MAX_SPEED 30.0f
+
+/* Static geometry lives in extra body slots with zero inverse mass, so the
+ * solver treats every contact the same way. */
+#define PE_WALL_LEFT (PE_MAX_BODIES + 0)
+#define PE_WALL_RIGHT (PE_MAX_BODIES + 1)
+#define PE_WALL_FLOOR (PE_MAX_BODIES + 2)
+#define PE_WALL_CEILING (PE_MAX_BODIES + 3)
+#define PE_FIRST_SEGMENT (PE_MAX_BODIES + 4)
+#define PE_SLOTS (PE_FIRST_SEGMENT + PE_MAX_SEGMENTS)
+
+/* Handle: generation in the high 16 bits, slot in the low 16. 0 is "none".
+ * A handle to a destroyed body or link is detected and ignored. */
+typedef uint32_t PeId;
+
+typedef struct PeBody {
+    float x, y, vx, vy;
+    float spin; /* rad/s, counter-clockwise */
+    float invMass, invInertia; /* both 0 while asleep; see pe_mass() */
+    float radius;
+} PeBody;
+
+typedef struct PeMaterial {
+    float friction, restitution, density;
+} PeMaterial;
+
+typedef struct PeBodyDef {
+    float x, y, vx, vy, spin, radius;
+    uint8_t material;
+    uint16_t category, mask; /* A and B collide if each mask has the other's category */
+} PeBodyDef;
+
+typedef struct PeContact {
+    uint16_t a, b;  /* a may be a static slot; the normal points from a to b */
+    float nx, ny;
+    float k;        /* separation = dot(pb - pa, n) + k */
+    float normalMass, tangentMass, friction;
+    float jn, jt;   /* accumulated impulses per substep */
+    float maxJn;    /* largest jn seen this step */
+    float approach; /* normal velocity before solving; negative = closing */
+} PeContact;
+
+typedef struct PeSegment {
+    float ax, ay, bx, by;
+    bool active;
+} PeSegment;
+
+typedef enum PeLinkKind {
+    PE_LINK_ROD,   /* keeps the exact length */
+    PE_LINK_ROPE,  /* only limits the maximum length */
+    PE_LINK_SPRING /* pulls towards the length; uses hertz and damping */
+} PeLinkKind;
+
+typedef struct PeLinkDef {
+    PeId a, b;              /* a == 0 anchors the link at (anchorX, anchorY) */
+    float anchorX, anchorY;
+    float length;           /* centre to centre; <= 0 uses the current distance */
+    PeLinkKind kind;
+    float hertz, damping;   /* springs only */
+    float breakForce;       /* newtons; 0 = unbreakable */
+} PeLinkDef;
+
+typedef struct PeLink {
+    uint16_t a, b, gen;
+    uint8_t kind;
+    bool active;
+    float ox, oy, length, hertz, damping, breakForce;
+    float mass, j, peak;
+} PeLink;
+
+typedef struct PeHit {
+    PeId a, b;       /* a == 0 when the hit is against static geometry */
+    int staticSlot;  /* PE_WALL_* or PE_FIRST_SEGMENT + index; -1 if none */
+    float x, y, speed;
+} PeHit;
+
+typedef struct PeRayHit {
+    PeId body;    /* 0 if a segment was hit */
+    int segment;  /* -1 if a body was hit */
+    float x, y, nx, ny, fraction;
+} PeRayHit;
+
+typedef struct PeStats {
+    int contacts, sleepingContacts, awake;
+    int droppedContacts; /* contacts lost because the array was full */
+    float gridMs, contactMs, solveMs, sleepMs, totalMs;
+} PeStats;
+
+typedef struct PeGridItem {
+    float x, y, r, reach; /* reach = how far the body can move in one step */
+} PeGridItem;
+
+typedef struct PeWorld {
+    /* Settings: change freely between steps. */
+    float gravityX, gravityY;
+    float angularDamping; /* 1/s; stops circles rolling for ever */
+    float hitSpeed;       /* slowest impact that produces a PeHit, m/s */
+    int substeps;
+    bool sleeping;
+
+    /* Read-only for users. */
+    float width, height;
+    uint32_t stepCount;
+    int bodyCount, slotCount, awakeCount, segmentCount, linkSlots;
+    int hitCount;
+    PeStats stats;
+
+    /* Bodies */
+    PeBody body[PE_SLOTS];
+    float angle[PE_MAX_BODIES];
+    uint8_t material[PE_SLOTS];
+    uint8_t flags[PE_MAX_BODIES];
+    uint8_t restSteps[PE_MAX_BODIES];
+    uint16_t gen[PE_MAX_BODIES];
+    uint16_t category[PE_MAX_BODIES], mask[PE_MAX_BODIES];
+    uint16_t island[PE_MAX_BODIES];
+    uint16_t freeSlot[PE_MAX_BODIES];
+    uint16_t awake[PE_MAX_BODIES];
+    uint8_t wakeIsland[PE_MAX_BODIES];
+    int freeCount;
+    bool wakePending;
+
+    PeMaterial materials[PE_MAX_MATERIALS];
+    int materialCount;
+    PeSegment segment[PE_MAX_SEGMENTS];
+    PeLink link[PE_MAX_LINKS];
+
+    /* Uniform grid, rebuilt by counting sort */
+    int cols, rows;
+    bool gridStale;
+    uint16_t cellStart[PE_MAX_CELLS + 1];
+    uint8_t cellAwake[PE_MAX_CELLS];
+    uint16_t cellOf[PE_MAX_BODIES];
+    uint16_t gridId[PE_MAX_BODIES];
+    PeGridItem gridItem[PE_MAX_BODIES];
+
+    /* Live contacts fill the array from the front. Contacts inside sleeping
+     * piles are parked at the back so piles wake without a jolt. */
+    int contactCount, parkedCount;
+    PeContact contact[PE_MAX_CONTACTS];
+    uint32_t cacheKey[PE_CACHE_SIZE]; /* 0 = empty */
+    struct { float jn, jt; } cacheVal[PE_CACHE_SIZE];
+
+    PeHit hit[PE_MAX_HITS]; /* impacts from the last pe_step() */
+
+    struct { bool active; uint16_t slot; float tx, ty, jx, jy; } drag;
+} PeWorld;
+
+/* World. pe_init returns false if the box needs more than PE_MAX_CELLS cells. */
+bool pe_init(PeWorld *w, float width, float height);
+void pe_step(PeWorld *w);
+uint64_t pe_hash(const PeWorld *w); /* fingerprint of the full motion state */
+double pe_energy(const PeWorld *w); /* kinetic + gravitational, joules */
+
+/* Bodies. Radius is clamped to [PE_MIN_RADIUS, PE_MAX_RADIUS]. */
+PeBodyDef pe_body_def(float x, float y, float radius);
+PeId pe_spawn(PeWorld *w, const PeBodyDef *def); /* 0 if full */
+bool pe_destroy(PeWorld *w, PeId id);
+const PeBody *pe_get(const PeWorld *w, PeId id); /* NULL if the handle is stale */
+PeId pe_id_at(const PeWorld *w, int slot);       /* 0 if the slot is empty */
+float pe_mass(const PeWorld *w, PeId id);
+bool pe_is_asleep(const PeWorld *w, PeId id);
+void pe_set_velocity(PeWorld *w, PeId id, float vx, float vy);
+void pe_apply_impulse(PeWorld *w, PeId id, float jx, float jy);
+void pe_wake_all(PeWorld *w);
+
+/* Materials. Index 0 is the default and also used by the walls. */
+int pe_add_material(PeWorld *w, PeMaterial m); /* -1 if full */
+
+/* Static line segments, solid from both sides. */
+int pe_add_segment(PeWorld *w, float ax, float ay, float bx, float by, uint8_t material);
+void pe_remove_segment(PeWorld *w, int index);
+
+/* Links between centres. Keep length >= the sum of the radii. */
+PeId pe_add_link(PeWorld *w, const PeLinkDef *def);
+bool pe_remove_link(PeWorld *w, PeId link);
+const PeLink *pe_get_link(const PeWorld *w, PeId link);
+
+/* Queries */
+PeId pe_pick(PeWorld *w, float x, float y); /* body under a point, or 0 */
+int pe_query_circle(PeWorld *w, float x, float y, float r, PeId *out, int max);
+bool pe_raycast(PeWorld *w, float x0, float y0, float x1, float y1, PeRayHit *hit);
+void pe_explode(PeWorld *w, float x, float y, float r, float speed);
+
+/* Mouse-style dragging: a capped spring pulls one body to a target. */
+bool pe_drag_begin(PeWorld *w, PeId id, float tx, float ty);
+void pe_drag_move(PeWorld *w, float tx, float ty);
+void pe_drag_end(PeWorld *w); /* the body keeps its velocity: a throw */
+
+#endif

@@ -1,0 +1,45 @@
+/* Shared between the engine's own files and the white-box tests. */
+#ifndef PE_INTERNAL_H
+#define PE_INTERNAL_H
+
+#include "pe.h"
+
+enum { PE_ALIVE = 1, PE_ASLEEP = 2, PE_FRESH = 4 };
+
+#define PE_SKIN 0.02f      /* contacts are kept within this gap */
+#define PE_PAIR_REACH 0.2f /* most prediction distance for a pair in one step */
+#define PE_CELL (2.0f * PE_MAX_RADIUS + PE_PAIR_REACH + PE_SKIN)
+#define PE_PI 3.14159265358979f
+
+static inline float pe_minf(float a, float b) { return a < b ? a : b; }
+static inline float pe_maxf(float a, float b) { return a > b ? a : b; }
+static inline int pe_clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/* world.c */
+int pe__slot(const PeWorld *w, PeId id); /* -1 if stale */
+void pe__set_mass(PeWorld *w, int slot);
+
+/* grid.c */
+void pe__grid_build(PeWorld *w);
+void pe__grid_refresh(PeWorld *w);
+int pe__col(const PeWorld *w, float x);
+int pe__row(const PeWorld *w, float y);
+bool pe__column_rows(const PeWorld *w, float ax, float ay, float bx, float by, float e,
+                     int col, int *r0, int *r1);
+
+/* contact.c */
+void pe__find_contacts(PeWorld *w);
+void pe__find_contacts_brute(PeWorld *w); /* O(n^2) reference for tests */
+void pe__cache_store(PeWorld *w);
+void pe__cache_put(PeWorld *w, uint32_t key, float jn, float jt);
+static inline uint32_t pe__key(const PeContact *c) { return ((uint32_t)c->a << 16) | c->b; }
+
+/* solver.c */
+void pe__solve(PeWorld *w);
+
+/* sleep.c */
+void pe__flag_wake(PeWorld *w, int slot);
+void pe__wake_flagged(PeWorld *w);
+void pe__sleep_update(PeWorld *w);
+
+#endif
