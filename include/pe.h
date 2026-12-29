@@ -21,6 +21,7 @@
 #define PE_MAX_LINKS 4096
 #define PE_MAX_HITS 4096
 #define PE_MAX_MATERIALS 16
+#define PE_MAX_THREADS 16
 #define PE_MAX_ATTRACTORS 16
 #define PE_MAX_ZONES 16
 #define PE_MAX_MOTORS 256
@@ -235,10 +236,13 @@ typedef struct PeWorld {
      * may share bodies and so are solved one at a time. */
     int colorCount[PE_COLORS + 1]; /* contacts */
     int colorStart[PE_COLORS + 2]; /* batches */
+    int colorPart[PE_COLORS][PE_MAX_THREADS + 1]; /* where each thread's batches start */
     uint8_t colorOf[PE_MAX_CONTACTS];
     uint32_t colorsUsed[PE_MAX_BODIES];
     _Alignas(64) PeBatch batch[PE_MAX_BATCHES];
     bool scalarSolve, reverseSolve; /* for tests: no SIMD; colours back to front */
+    int threads;    /* set with pe_set_threads(); 0 and 1 both mean no extra ones */
+    bool usingPool; /* only true inside pe_step() */
 
     PeHit hit[PE_MAX_HITS]; /* impacts from the last pe_step() */
 
@@ -248,6 +252,10 @@ typedef struct PeWorld {
 /* World. pe_init returns false if the box needs more than PE_MAX_CELLS cells. */
 bool pe_init(PeWorld *w, float width, float height);
 void pe_step(PeWorld *w);
+/* Use up to `count` threads, the caller's included, and return how many it will
+ * be. Results are the same for any count. pe_init() goes back to one. Worlds may
+ * be stepped at the same time from different threads, but share the workers. */
+int pe_set_threads(PeWorld *w, int count);
 uint64_t pe_hash(const PeWorld *w); /* fingerprint of the full motion state */
 double pe_energy(const PeWorld *w); /* kinetic + gravitational, joules */
 

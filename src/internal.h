@@ -38,6 +38,15 @@ void pe__cache_store(PeWorld *w);
 void pe__cache_put(PeWorld *w, uint32_t key, float jn, float jt);
 static inline uint32_t pe__key(const PeContact *c) { return ((uint32_t)c->a << 16) | c->b; }
 
+/* threads.c. pe__parallel calls fn on parts of [first, last), each at least `least`
+ * long unless there is only one; the parts must not affect each other. */
+typedef void PeRangeFn(PeWorld *w, const void *arg, int first, int last);
+void pe__threads_begin(PeWorld *w);
+void pe__threads_end(PeWorld *w);
+void pe__parallel(PeWorld *w, PeRangeFn *fn, const void *arg, int first, int last, int least);
+/* The same, with the parts given: one per thread, from bound[t] to bound[t + 1]. */
+void pe__parallel_parts(PeWorld *w, PeRangeFn *fn, const void *arg, const int *bound);
+
 /* solver.c */
 void pe__solve(PeWorld *w);
 

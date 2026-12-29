@@ -1,6 +1,7 @@
 /* Headless benchmarks. The first columns are CPU time, which other programs on the
  * machine hardly affect; "wall" is real time and includes any interruptions. Pin to one fast core: taskset -c 0 ./build/bench
- * With no argument runs every scene; otherwise only the scenes named. */
+ * With no scene named runs them all. -t N uses N threads: CPU time then adds up all
+ * of them, so compare wall50, the typical real time of a step. */
 #include "pe.h"
 
 #include <math.h>
@@ -12,6 +13,7 @@
 static PeWorld w;
 static float ms[20000], wall[20000];
 static uint32_t rng_state;
+static int threads = 1;
 
 static float rnd(float lo, float hi)
 {
@@ -54,6 +56,7 @@ static void print_colors(void)
 
 static float measure(const char *name, int steps)
 {
+    pe_set_threads(&w, threads);
     double grid = 0, contact = 0, solve = 0, sleep = 0, total = 0;
     int most = 0, dropped = 0;
     for (int i = 0; i < steps; i++) {
@@ -71,9 +74,9 @@ static float measure(const char *name, int steps)
     }
     qsort(ms, (size_t)steps, sizeof *ms, cmp);
     qsort(wall, (size_t)steps, sizeof *wall, cmp);
-    printf("%-16s %6d %8d | %6.2f %6.2f %6.2f %6.2f | %5.2f %5.2f %5.2f %5.2f | %6.2f %7.1f %7d\n", name,
+    printf("%-16s %6d %8d | %6.2f %6.2f %6.2f %6.2f %6.2f | %5.2f %5.2f %5.2f %5.2f | %6.2f %7.1f %7d\n", name,
            w.bodyCount, most, total / steps, (double)ms[steps / 2], (double)ms[steps * 99 / 100],
-           (double)wall[steps * 99 / 100], grid / steps, contact / steps, solve / steps, sleep / steps,
+           (double)wall[steps / 2], (double)wall[steps * 99 / 100], grid / steps, contact / steps, solve / steps, sleep / steps,
            worst_overlap_mm(), rms_speed_mm(), dropped);
     fflush(stdout);
     return (float)(total / steps);
@@ -154,12 +157,15 @@ int main(int argc, char **argv)
 {
     static const struct { const char *name; void (*run)(void); } scene[] = {
         {"rain", rain}, {"settled", settled}, {"asleep", sleeping}, {"gas", gas}, {"scaling", scaling}};
+    int named = 1;
+    if (argc > 2 && strcmp(argv[1], "-t") == 0) threads = atoi(argv[2]), named = 3;
+    printf("%d threads, ", threads);
     printf("world size %.2f MiB, step budget 16.67 ms\n", (double)sizeof(PeWorld) / 1048576);
-    printf("%-16s %6s %8s | %6s %6s %6s %6s | %5s %5s %5s %5s | %6s %7s %7s\n", "scene", "bodies", "contacts",
-           "mean", "p50", "p99", "wall99", "grid", "pairs", "solve", "sleep", "lap mm", "rms mm", "dropped");
+    printf("%-16s %6s %8s | %6s %6s %6s %6s %6s | %5s %5s %5s %5s | %6s %7s %7s\n", "scene", "bodies", "contacts",
+           "mean", "p50", "p99", "wall50", "wall99", "grid", "pairs", "solve", "sleep", "lap mm", "rms mm", "dropped");
     for (int i = 0; i < 5; i++) {
-        bool wanted = argc < 2;
-        for (int a = 1; a < argc; a++) wanted |= strcmp(argv[a], scene[i].name) == 0;
+        bool wanted = argc <= named;
+        for (int a = named; a < argc; a++) wanted |= strcmp(argv[a], scene[i].name) == 0;
         if (wanted) scene[i].run();
     }
     return 0;
