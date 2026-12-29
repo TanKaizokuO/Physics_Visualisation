@@ -7,6 +7,8 @@
 static PeWorld *w;
 static int steel, rubber, ice;
 static const char *sceneName;
+#define SMALL 0.1f /* radius of most circles; block() spaces them for this */
+#define LARGE 0.2f
 
 static float rnd(float lo, float hi)
 {
@@ -39,7 +41,7 @@ static void block(int n, float x0, float y0, float width)
     int cols = (int)(width / 0.42f);
     for (int i = 0; i < n; i++)
         put(x0 + (float)(i % cols) * 0.42f + rnd(-0.01f, 0.01f), y0 + (float)(i / cols) * 0.42f,
-            rnd(PE_MIN_RADIUS, PE_MAX_RADIUS), any_material());
+            rnd(SMALL, LARGE), any_material());
 }
 static void scene_pile(void)
 {
@@ -135,6 +137,9 @@ static void scene_water(void)
     pe_add_zone(w, &(PeZone){.kind = PE_ZONE_FLUID, .x1 = WORLD_W, .y1 = 14, .drag = 1.5f, .density = 1.3f});
     pe_add_zone(w, &(PeZone){.kind = PE_ZONE_WIND, .x0 = 40, .y0 = 14, .x1 = WORLD_W, .y1 = 26, .vx = -8, .drag = 1});
     block(3000, 5, 18, 50); /* steel sinks, the rest floats */
+    put(12, 36, 2, 0);
+    put(30, 36, 1, rubber);
+    put(48, 36, 1.5f, steel);
 }
 static void scene_machines(void)
 {
@@ -174,5 +179,5 @@ void spawn_burst(PeWorld *world, float x, float y)
     w = world;
     if (x > 0.5f && x < WORLD_W - 0.5f && y > 0.5f && y < WORLD_H - 0.5f)
         for (int i = 0; i < 4; i++)
-            put(x + rnd(-0.5f, 0.5f), y + rnd(-0.5f, 0.5f), rnd(PE_MIN_RADIUS, PE_MAX_RADIUS), any_material());
+            put(x + rnd(-0.5f, 0.5f), y + rnd(-0.5f, 0.5f), rnd(SMALL, LARGE), any_material());
 }
