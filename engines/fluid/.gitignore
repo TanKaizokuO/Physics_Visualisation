@@ -1,6 +1,8 @@
+# Build output: build/ (High), build-fine/, build-l0/ ... and build*-scalar/
 build/
+build-*/
 /fluid
-third_party/raylib/src/*.o
-third_party/raylib/src/*.a
-build-fine/
 /fluid-fine
+/fluid-l[0-2]
+# raylib is fetched at its pinned release by the Makefile (ENG-10), never committed
+third_party/

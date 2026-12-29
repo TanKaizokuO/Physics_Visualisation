@@ -2,6 +2,22 @@
 // shorter than a wake-up, and then sleep so an idle simulation costs nothing.
 #define _POSIX_C_SOURCE 200809L
 #include "pool.h"
+
+#ifdef FLUID_NO_THREADS
+#include <stddef.h>
+// No threads at all: no pool is ever made, and each loop runs as one piece on the
+// caller. That is exactly what the threaded build does with a NULL pool (one
+// thread, the default), so results are the same bit for bit.
+Pool *pool_create(int threads) { (void)threads; return NULL; }
+void  pool_destroy(Pool *p) { (void)p; }
+int   pool_threads(const Pool *p) { (void)p; return 1; }
+
+void parallel_for(Pool *p, int begin, int end, int grain, PoolFn fn, void *ctx) {
+    (void)p; (void)grain;
+    if (end > begin) fn(ctx, begin, end, 0);
+}
+
+#else
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -171,3 +187,5 @@ void parallel_for(Pool *p, int begin, int end, int grain, PoolFn fn, void *ctx) 
     work(p, 0);
     wait_for_pieces(p, pieces);
 }
+
+#endif /* FLUID_NO_THREADS */

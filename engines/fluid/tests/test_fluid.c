@@ -21,6 +21,15 @@ void *__wrap_calloc(size_t a, size_t b) { allocs++; return __real_calloc(a, b); 
 void *__wrap_realloc(void *p, size_t n) { allocs++; return __real_realloc(p, n); }
 
 static float frand(void) { return (float)rand() / (float)RAND_MAX; }
+
+// Thresholds below that count particles were set for High (0.04 m). Multiplying by
+// this keeps them about the same area of water at every FLUID_LEVEL; it is exactly
+// 1 at High and FINE keeps its own spacing, so those builds check what they always did.
+#ifdef FINE
+#define PER_HIGH 1.0f
+#else
+#define PER_HIGH (0.04f * 0.04f / VOL)
+#endif
 static void run(Fluid *f, float seconds) {
     for (int k = 0, n = (int)(seconds / DT); k < n; k++) fluid_step(f);
 }
@@ -307,7 +316,8 @@ static void test_tools(Fluid *f) {
         fastest = fmaxf(fastest, fluid_stats(f).max_speed);
     }
     printf("  poured %d, top speed %.1f m/s\n", added, fastest);
-    check("pour adds fluid and stays below the speed clamp", added > 300 && f->nf == before + added && fastest < VMAX * 0.99f);
+    check("pour adds fluid and stays below the speed clamp",
+          added > 300 * PER_HIGH && f->nf == before + added && fastest < VMAX * 0.99f);
     while (pour(f, 4, 3, 1)) for (int k = 0; k < 2000; k++) fluid_step(f);
     check("pour never exceeds capacity", f->nf <= MAX_FLUID);
 
@@ -317,8 +327,9 @@ static void test_tools(Fluid *f) {
     run(f, 0.5f);
     int inside = 0;
     for (int i = 0; i < f->nf; i++) inside += hypotf(f->x[i] - 4, f->y[i] - 0.6f) < 0.15f;
-    printf("  particles left in the middle after a push: %d (about 44 before)\n", inside);
-    check("push clears a hole", inside < 5);
+    printf("  particles left in the middle after a push: %d (about %.0f before)\n", inside,
+           (double)(3.14159265f * 0.15f * 0.15f / VOL));
+    check("push clears a hole", inside < 5 * PER_HIGH);
 
     // Stir drags fluid along with the mouse.
     scene_load(f, SCENE_STILL);
@@ -336,12 +347,12 @@ static void test_tools(Fluid *f) {
     run(f, 8);
     for (int i = 0; i < f->nf; i++) through += f->x[i] > 5.1f;
     printf("  wall of %d particles, %d fluid particles got through in 8 s\n", solid, through);
-    check("drawn wall holds water", solid > 200 && through == 0);
+    check("drawn wall holds water", solid > 200 * PER_HIGH && through == 0);
     for (float y = 0; y < TANK_H; y += 0.05f) wall_erase(f, 5, y, 0.2f);
     check("erase removes the wall but not the tank", f->nw == tank);
     run(f, 2);
     for (int i = 0; i < f->nf; i++) through += f->x[i] > 5.1f;
-    check("water flows once the wall is gone", through > 500);
+    check("water flows once the wall is gone", through > 500 * PER_HIGH);
 }
 
 static void test_sleep(Fluid *f) {
@@ -428,14 +439,14 @@ static float submerged(const Body *b, float level) {
 
 // Water surface height, from columns more than 1 m away from x.
 static float water_level(const Fluid *f, float x) {
-    float top[200] = {0};
+    float top[TANK_NX] = {0};
     for (int i = 0; i < f->nf; i++) {
         int c = (int)(f->x[i] / DX);
-        if (c >= 0 && c < 200 && f->y[i] > top[c]) top[c] = f->y[i];
+        if (c >= 0 && c < TANK_NX && f->y[i] > top[c]) top[c] = f->y[i];
     }
     double sum = 0;
     int n = 0;
-    for (int c = 5; c < 195; c++)
+    for (int c = 5; c < TANK_NX - 5; c++)
         if (fabsf((c + 0.5f) * DX - x) > 1.0f) { sum += top[c] + DX / 2; n++; }
     return (float)(sum / n);
 }
@@ -469,8 +480,9 @@ static void momentum(const Fluid *f, double *px, double *py) {
 static void test_body_momentum(Fluid *f) {
     fluid_clear(f);
     f->gx = f->gy = 0;
-    for (int j = 0; j < 20; j++)
-        for (int i = 0; i < 20; i++) fluid_add(f, 3.2f + i * DX, 1.8f + j * DX, 1.0f, 0, 0);
+    const int side = (int)lroundf(0.8f / DX);    // a 0.8 m square: 20 x 20 at High
+    for (int j = 0; j < side; j++)
+        for (int i = 0; i < side; i++) fluid_add(f, 3.2f + i * DX, 1.8f + j * DX, 1.0f, 0, 0);
     body_add_box(f, 4.4f, 2.3f, 0.4f, 0.3f, 0.4f, 0.5f);
     body_add_ball(f, 4.35f, 1.85f, 0.18f, 2.0f);
     f->body[0].vx = -1.5f;
@@ -623,7 +635,7 @@ static void test_body_api(Fluid *f) {
     scene_load(f, SCENE_STILL);
     n = f->nf;
     body_add_box(f, 2, 0.6f, 0.4f, 0.4f, 0, 2);
-    check("adding a body removes the fluid it covers", f->nf < n - 60 && body_at(f, 2, 0.6f) == 0);
+    check("adding a body removes the fluid it covers", f->nf < n - 60 * PER_HIGH && body_at(f, 2, 0.6f) == 0);
     n = f->nf;
     pour(f, 2, 0.6f, 0.3f);
     int wall = f->nw;
@@ -694,7 +706,8 @@ int main(int argc, char **argv) {
     Fluid *f = fluid_create();
     if (!f) return 2;
     fluid_set_threads(f, threads);
-    printf("simulation memory: %.2f MB\n", sizeof(Fluid) / 1e6);
+    printf("%s build, spacing %.4f m, %d steps per frame, simulation memory: %.2f MB\n",
+           FLUID_LEVEL_NAME, (double)DX, STEPS_PER_FRAME, sizeof(Fluid) / 1e6);
     if (WANT("fall"))   test_free_fall(f);
     if (WANT("grid"))   test_neighbors(f);
     if (WANT("kernel")) test_kernel();

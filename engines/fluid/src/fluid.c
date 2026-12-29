@@ -3,14 +3,20 @@
 #include <stdlib.h>
 #include <string.h>
 
-Fluid *fluid_create(void) {
-    size_t size = (sizeof(Fluid) + 63) & ~(size_t)63;
-    Fluid *f = aligned_alloc(64, size);
-    if (!f) return NULL;
-    memset(f, 0, size);
+// Fluid holds 64-byte aligned members, so its size is already a multiple of 64.
+_Static_assert(sizeof(Fluid) % 64 == 0, "Fluid size must suit aligned_alloc");
+
+void fluid_init(Fluid *f) {
+    memset(f, 0, sizeof *f);
     f->gy = -GRAVITY;
     f->alpha = ALPHA0;
     fluid_clear(f);
+}
+
+Fluid *fluid_create(void) {
+    Fluid *f = aligned_alloc(64, sizeof(Fluid));
+    if (!f) return NULL;
+    fluid_init(f);
     return f;
 }
 
@@ -85,6 +91,30 @@ void fluid_remove_wall(Fluid *f, int slot) {
     f->dirty = f->walls_dirty = true;
 }
 
+// Running maxima of non-negative floats inside an omp simd loop. GCC vectorises the
+// plain comparison, which is the original code. Clang (the WebAssembly build) will
+// not vectorise a float max reduction in this loop, but will an integer one, and
+// the bit patterns of non-negative floats order exactly like their values. NaN maps
+// to 0, so in both forms a NaN never becomes the maximum: same results either way.
+// A macro, because clang gives up on the same code written as an inline function.
+#if defined(__clang__)
+typedef uint32_t MaxAcc;
+#define MAX_INTO(m, v) do {                                         \
+        float v_ = (v);                                             \
+        uint32_t b_;                                                \
+        memcpy(&b_, &v_, sizeof b_);                                \
+        b_ = v_ == v_ ? b_ : 0;                                     \
+        (m) = b_ > (m) ? b_ : (m);                                  \
+    } while (0)
+static inline MaxAcc max_acc(float v) { MaxAcc m = 0; MAX_INTO(m, v); return m; }
+static inline float max_value(MaxAcc m) { float v; memcpy(&v, &m, sizeof v); return v; }
+#else
+typedef float MaxAcc;
+#define MAX_INTO(m, v) ((m) = (v) > (m) ? (v) : (m))
+static inline MaxAcc max_acc(float v) { return v; }
+static inline float max_value(MaxAcc m) { return m; }
+#endif
+
 // One thread's share of the reductions below, a cache line each.
 typedef struct { _Alignas(64) float disp, top; int fast, out; } Tally;
 
@@ -96,7 +126,7 @@ static inline void integrate_fluid(Fluid *f, int a, int b, Tally *t) {
     float *restrict vxe = f->vxe, *restrict vye = f->vye, *restrict s = f->s, *restrict se = f->se;
     const float *restrict ax = f->ax, *restrict ay = f->ay, *restrict ds = f->ds;
     const float *restrict xr = f->xref, *restrict yr = f->yref;
-    float disp = t->disp, top = t->top;
+    MaxAcc disp = max_acc(t->disp), top = max_acc(t->top);
     int fast = 0, out = 0;
 
     #pragma omp simd reduction(max:disp,top) reduction(+:fast,out)
@@ -106,7 +136,7 @@ static inline void integrate_fluid(Fluid *f, int a, int b, Tally *t) {
         float k = sp2 > VMAX * VMAX ? VMAX / sqrtf(sp2) : 1.0f;
         fast += sp2 > VMAX * VMAX;
         u *= k; v *= k;
-        top = sp2 > top ? sp2 : top;
+        MAX_INTO(top, sp2);
 
         // Wall particles do the real work; this clamp only catches escapes.
         float px = x[i] + dt * u, py = y[i] + dt * v;
@@ -123,10 +153,10 @@ static inline void integrate_fluid(Fluid *f, int a, int b, Tally *t) {
         se[i] = s[i] + half * ds[i];
 
         float dx = cx - xr[i], dy = cy - yr[i], d2 = dx * dx + dy * dy;
-        disp = d2 > disp ? d2 : disp;
+        MAX_INTO(disp, d2);
     }
-    t->disp = disp;
-    t->top = top;
+    t->disp = max_value(disp);
+    t->top = max_value(top);
     t->fast += fast;
     t->out += out;
 }

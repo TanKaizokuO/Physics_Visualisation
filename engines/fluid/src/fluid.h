@@ -90,7 +90,9 @@ typedef struct {
 } Fluid;
 
 Fluid *fluid_create(void);                       // the only allocation
-void   fluid_destroy(Fluid *f);
+void   fluid_init(Fluid *f);                     // the same, in storage the caller owns
+                                                 // (static, say); never destroy it
+void   fluid_destroy(Fluid *f);                  // only for fluid_create's
 void   fluid_set_threads(Fluid *f, int n);       // 1 (the default) uses no pool
 void   fluid_clear(Fluid *f);                    // empty tank with walls
 bool   fluid_add(Fluid *f, float x, float y, float vx, float vy, float s);

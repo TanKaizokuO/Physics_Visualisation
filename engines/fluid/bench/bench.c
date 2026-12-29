@@ -10,7 +10,11 @@
 // CPU time, so other programs sharing the core do not count against us. It adds
 // up every thread's time, so threads need the wall clock instead; the median
 // frame then keeps other programs' interruptions out.
+#ifdef __EMSCRIPTEN__
+static clockid_t clock_used = CLOCK_MONOTONIC;   // WebAssembly has no CPU-time clock (WAT-4)
+#else
 static clockid_t clock_used = CLOCK_PROCESS_CPUTIME_ID;
+#endif
 static double now(void) {
     struct timespec t;
     clock_gettime(clock_used, &t);
@@ -52,17 +56,26 @@ int main(int argc, char **argv) {
     fluid_set_threads(f, threads);
     threads = pool_threads(f->pool);
     if (threads > 1) clock_used = CLOCK_MONOTONIC;
-    printf("%s loop, %d steps per frame, %d thread%s, %s time\n", f->force_scalar ? "scalar" : "default",
+    printf("%s build (spacing %.4f m), %s loop, %d steps per frame, %d thread%s, %s time\n",
+           FLUID_LEVEL_NAME, (double)DX, f->force_scalar ? "scalar" : "default",
            STEPS_PER_FRAME, threads, threads > 1 ? "s" : "", clock_used == CLOCK_MONOTONIC ? "wall" : "CPU");
     printf("%6s  %-7s %10s %10s %10s %10s %9s %9s\n", "n", "state", "ms/step", "ms/frame", "median", "p99 frame",
            "steps/rb", "of frame");
-#ifdef FINE
+    // Sizes stay inside each build's MAX_FLUID; the third is that build's dam break.
+#if defined(FINE)
     const int sizes[] = { 4000, 8000, 12000, 16000 };
     const int settle = 3;                        // simulated seconds
+#elif FLUID_LEVEL == 0
+    const int sizes[] = { 500, 1000, 1500, 2000 };
+    const int settle = 10;
+#elif FLUID_LEVEL == 1
+    const int sizes[] = { 1000, 2000, 3375, 4500 };
+    const int settle = 10;
 #else
     const int sizes[] = { 1000, 3000, 6000, 8000 };
     const int settle = 10;
 #endif
+    if (only > MAX_FLUID) { fprintf(stderr, "--n is above this build's capacity of %d\n", MAX_FLUID); return 2; }
     for (int i = 0; i < (only ? 1 : 4); i++) {
         scene_fill(f, only ? only : sizes[i]);
         measure(f, "splash", 180);

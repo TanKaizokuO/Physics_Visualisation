@@ -236,7 +236,9 @@ static void build_parallel(Fluid *f) {
 }
 
 void grid_rebuild(Fluid *f) {
-    _Static_assert(MAX_N < 65536, "16-bit neighbor indices");
+    // Lists hold 16-bit indices, and the AVX2 pair loop compares them as signed
+    // numbers, so the real limit is 32768, not 65536.
+    _Static_assert(MAX_N < 32768, "16-bit neighbor indices, compared as signed");
     _Static_assert(GRID_CELLS <= GRID_CELLS_CAP, "cell tables too small");
 #ifdef __AVX2__
     if (!pack_ready) pack_init();
