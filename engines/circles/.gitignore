@@ -1,0 +1,5 @@
+build*/
+*.o
+perf.data*
+.claude/worktrees/
+build-tsan/
