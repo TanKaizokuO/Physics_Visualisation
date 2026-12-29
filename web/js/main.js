@@ -144,6 +144,10 @@ loop.onFirstDraw = () => {
 const input = new PointerInput(els.canvas, {
     view: () => state.view,
     onPress() {
+        // The canvas takes no focus, and pointerdown is cancelled; drop the
+        // focus from the last control used, so Space and R reach the page again.
+        const active = document.activeElement;
+        if (active instanceof HTMLElement && active !== document.body && inControl(active)) active.blur();
         if (!state.pressed) {
             state.pressed = true;
             hideHint();
@@ -251,20 +255,29 @@ async function open(entry, opts = {}) {
         return;
     }
 
-    // Touch defaults first, so "restart" parameters take effect at init.
-    if (touchScreen) demo.applyTouchDefaults();
-    let scene = demo.scene;
-    if (opts.carry) {
-        for (const [id, v] of opts.carry.params) demo.setParam(id, v);
-        scene = opts.carry.scene;
-    }
-    if (!demo.init(scene)) {
-        const first = demo.info.scenes.length ? demo.info.scenes[0].id : 0;
-        if (scene === first || !demo.init(first)) {
-            demo.dispose();
-            showLoadError(new DemoLoadError('The demo could not load its first scene.', 'init'), entry, opts);
-            return;
+    let started = false;
+    try {
+        // Touch defaults first, so "restart" parameters take effect at init.
+        if (touchScreen) demo.applyTouchDefaults();
+        let scene = demo.scene;
+        if (opts.carry) {
+            for (const [id, v] of opts.carry.params) demo.setParam(id, v);
+            scene = opts.carry.scene;
         }
+        started = demo.init(scene);
+        if (!started) {
+            const first = demo.info.scenes.length ? demo.info.scenes[0].id : 0;
+            started = scene !== first && demo.init(first);
+        }
+    } catch (err) {
+        // A trap in the module (out of bounds, stack overflow ...) must not
+        // leave the page on "Loading…" for ever.
+        console.error(err);
+    }
+    if (!started) {
+        demo.dispose();
+        showLoadError(new DemoLoadError('The demo could not load its first scene.', 'init'), entry, opts);
+        return;
     }
 
     state.demo = demo;
@@ -283,6 +296,7 @@ async function open(entry, opts = {}) {
     renderAbout(aboutEls, entry, info);
     controls.build(demo, {
         variants: entry.variants, variant: state.variant || undefined, auto: state.variantAuto,
+        touch: touchScreen,
     });
     state.look = findLook(info);
     updateLook();
@@ -400,7 +414,10 @@ function findLook(info) {
 function updateLook() {
     if (!renderer) return;
     const { look, demo } = state;
-    if (look && demo && !renderer.waterSupported && Math.round(demo.getParam(look.id)) !== look.dots) {
+    // While the context is lost nothing is known about float targets; wait
+    // for the restore, which calls this again.
+    if (look && demo && !renderer.lost && !renderer.waterSupported &&
+        Math.round(demo.getParam(look.id)) !== look.dots) {
         // No float render targets here (DRW-4): ask the demo for dots, so it
         // packs dot-sized particles and no blobs, and show the switch.
         demo.setParam(look.id, look.dots);

@@ -136,14 +136,15 @@ export class Controls {
     /**
      * Build every control for a demo, then show its current values.
      * @param {import('./runtime.js').Demo} demo
-     * @param {{variants?: {id: string, label: string}[], variant?: string, auto?: boolean}} [opts]
+     * @param {{variants?: {id: string, label: string}[], variant?: string, auto?: boolean,
+     *          touch?: boolean}} [opts]  touch: touch-primary device
      */
     build(demo, opts = {}) {
         this.clear();
         this.demo = demo;
         const info = demo.info;
         this.buildTools(info);
-        this.buildScene(info);
+        this.buildScene(info, opts.touch === true);
         this.buildQuality(opts);
         this.buildActions(info);
         this.buildParams(info);
@@ -235,14 +236,20 @@ export class Controls {
         for (const b of this.toolButtons) b.setAttribute('aria-pressed', String(Number(b.dataset.id) === id));
     }
 
-    /** @private */
-    buildScene(info) {
-        if (info.scenes.length < 2) return;
-        const select = /** @type {HTMLSelectElement} */ (h('select', { id: 'ctl-scene', class: 'select' },
-            info.scenes.map((s) => h('option', { value: s.id }, s.name))));
+    /**
+     * @private
+     * @param {boolean} touch  touch-primary device: leave out "laptop_only" scenes
+     */
+    buildScene(info, touch) {
+        const scenes = touch ? info.scenes.filter((s) => !s.laptop_only) : info.scenes;
+        if (scenes.length < 2) return;
+        // Not "ctl-scene": that is the id of the container in index.html.
+        const id = 'ctl-scene-select';
+        const select = /** @type {HTMLSelectElement} */ (h('select', { id, class: 'select' },
+            scenes.map((s) => h('option', { value: s.id }, s.name))));
         select.addEventListener('change', () => this.hooks.scene(Number(select.value)));
         this.sceneSelect = select;
-        this.els.scene.append(h('label', { class: 'ctl-label', for: 'ctl-scene' }, 'Scene'), select);
+        this.els.scene.append(h('label', { class: 'ctl-label', for: id }, 'Scene'), select);
         this.els.scene.hidden = false;
     }
 

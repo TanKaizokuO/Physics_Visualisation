@@ -27,6 +27,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmake ninja-build
 
+      # check.sh runs the thread sanitizer under setarch -R; also lower the
+      # address-randomisation bits, which newer runner kernels raise past what
+      # the address and thread sanitizers can map (they then abort at start).
+      - name: Let the sanitizers map their shadow memory
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+
       - name: Circle engine (CMake, sanitizers, check.sh)
         working-directory: engines/circles
         run: sh check.sh
@@ -78,23 +84,30 @@ jobs:
         run: make -j"$(nproc)" tests-build
 
       - name: Run the interface and physics tests (native)
-        run: make -k test
+        if: ${{ !cancelled() }}
+        run: make test
 
+      # The later steps still run after a failed test step, so one CI run shows
+      # every failure; the job fails anyway, so nothing is deployed.
       - name: Build the native viewers
+        if: ${{ !cancelled() }}
         run: make -j"$(nproc)" native
 
       - name: Build and run the tests in Node (WebAssembly)
+        if: ${{ !cancelled() }}
         run: |
           source ~/emsdk/emsdk_env.sh
-          make -j"$(nproc)" web-tests-build
-          make -k test-web
+          make -j"$(nproc)" web-tests-build || true
+          make test-web
 
       # A bonus that does not block launch (SPEC 12.3); its result file is published either way.
       - name: Native against WebAssembly state hashes (circles)
+        if: ${{ !cancelled() }}
         continue-on-error: true
         run: make parity
 
       - name: Build the site (modules, content hashes, size budgets)
+        if: ${{ !cancelled() }}
         run: |
           source ~/emsdk/emsdk_env.sh
           make -j"$(nproc)" web

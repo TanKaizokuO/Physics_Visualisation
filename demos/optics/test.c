@@ -462,7 +462,7 @@ int main(void)
     results_begin("optics");
 
     double snell = check_snell();
-    results_check("Refraction angle vs Snell's law, 0-89 deg both ways (max error)", snell, 0.0,
+    results_check("Refraction angle vs Snell's law, 0-89 deg from air, 0-40 from glass (max error)", snell, 0.0,
                   snell, 0.001, "deg", snell <= 0.001, 0);
 
     double crit_ref = 0.0;

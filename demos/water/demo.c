@@ -372,6 +372,8 @@ float demo_advance(float seconds, float budget_ms)
     if (!g.ready) return 0.0f;
     use_tools(seconds > 0.0f);
     const float scale = param(WATER_P_SLOW) > 0.5f ? SLOW_FACTOR : 1.0f;
+    /* The 1/30 s cap is on real time, so slow motion cannot report more. */
+    if (seconds > (float)DEMO_KIT_MAX_FRAME) seconds = (float)DEMO_KIT_MAX_FRAME;
     float done = demo_kit_advance(&g.clock, seconds * scale, budget_ms, step_once, NULL);
     demo_kit_pointer_consume(&g.ptr);
     if (g.clock.last_steps > 0) {
@@ -380,7 +382,10 @@ float demo_advance(float seconds, float budget_ms)
         float per_frame = g.clock.last_ms * (float)STEPS_PER_FRAME / (float)g.clock.last_steps;
         g.physics_ms = g.physics_ms > 0.0f ? g.physics_ms + 0.1f * (per_frame - g.physics_ms) : per_frame;
     }
-    return done / scale;
+    /* Leftover steps can push one call a few steps past the cap; at 1/60 s per
+     * call this never bites, so the speed reading keeps its average. */
+    const float real = done / scale;
+    return real > (float)DEMO_KIT_MAX_FRAME ? (float)DEMO_KIT_MAX_FRAME : real;
 }
 
 /* ---- Frame ------------------------------------------------------------------ */

@@ -487,13 +487,20 @@ static uint64_t frame_hash(const DemoFrame *f)
     return h;
 }
 
+/* Upper bound for what one demo_advance(1/60, 0) may return once parameters
+ * have changed. The 1/30 s cap (TIME-2) is checked in phase_advance, with the
+ * defaults; with slow motion on, a demo returns the real time it covered
+ * (shared/demo.h), which can pass 1/30 s by one fixed step divided by the
+ * slow-motion factor. This bound only catches nonsense. */
+#define ADVANCE_SANE_MAX 0.25f
+
 /* Advance n frames of 1/60 s with no budget, checking each one. */
 static int run_frames(int n, const char *where)
 {
     int bad = 0;
     for (int i = 0; i < n && bad <= 3; i++) {
         float r = t_advance(1.0f / 60.0f, 0.0f);
-        if (!isfinite(r) || r < 0.0f || r > (float)(1.0 / 30.0) + 1e-4f) {
+        if (!isfinite(r) || r < 0.0f || r > ADVANCE_SANE_MAX) {
             fail("%s: demo_advance(1/60, 0) returned %g", where, r);
             bad++;
         }
@@ -882,7 +889,7 @@ static void phase_random(void)
                     t_action(g_info.actions[rng_int(&rng, 0, g_info.action_count - 1)].id);
                 }
                 float adv = t_advance(1.0f / 60.0f, 0.0f);
-                if (!isfinite(adv) || adv < 0.0f || adv > (float)(1.0 / 30.0) + 1e-4f) {
+                if (!isfinite(adv) || adv < 0.0f || adv > ADVANCE_SANE_MAX) {
                     fail("%s, frame %d: demo_advance(1/60, 0) returned %g", where, k, adv);
                     bad_frames++;
                 }

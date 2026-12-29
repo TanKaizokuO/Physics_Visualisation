@@ -245,8 +245,10 @@ static void drag_start(float x, float y)
     g.drag = which;
     g.drag_copy = copy;
     /* The grabbed copy's angles become the base; drag_to then moves one of
-     * them to the pointer and gathers every copy there. */
-    g.base_th1 = g.s[copy].th1;
+     * them to the pointer and gathers every copy there. The base excludes
+     * the copy's own offset, which release_from_base adds back: otherwise
+     * every grab of a lower bob would shift all upper arms by offset(copy). */
+    g.base_th1 = g.s[copy].th1 - copy_offset(copy);
     g.base_th2 = g.s[copy].th2;
 }
 

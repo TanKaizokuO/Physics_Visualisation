@@ -50,7 +50,8 @@ export class DemoLoadError extends Error {
  * @property {string} hint
  * @property {string} about
  * @property {{x0: number, y0: number, x1: number, y1: number}} world
- * @property {{id: number, name: string}[]} scenes
+ * @property {{id: number, name: string, laptop_only: boolean}[]} scenes
+ *   laptop_only: hidden on touch-primary devices (the circles' big pile)
  * @property {ParamInfo[]} params
  * @property {number} tool_param  -1 if the demo has no tools
  * @property {{id: number, name: string, hint?: string}[]} tools
@@ -248,7 +249,9 @@ export function normalizeInfo(raw) {
         hint: str(raw.hint),
         about: str(raw.about),
         world,
-        scenes: list(raw.scenes).filter((s) => s && Number.isInteger(s.id)).map((s) => ({ id: s.id, name: str(s.name, `Scene ${s.id}`) })),
+        scenes: list(raw.scenes).filter((s) => s && Number.isInteger(s.id)).map((s) => ({
+            id: s.id, name: str(s.name, `Scene ${s.id}`), laptop_only: s.laptop_only === true,
+        })),
         params,
         tool_param: Number.isInteger(raw.tool_param) ? raw.tool_param : -1,
         tools: list(raw.tools).filter((t) => t && Number.isInteger(t.id)).map((t) => ({ id: t.id, name: str(t.name, `Tool ${t.id}`), hint: str(t.hint) })),

@@ -40,7 +40,12 @@
  *
  * Expected bias: the intensity envelope (spreading as 1/r and the slit's
  * directivity) falls away from the axis and pulls each peak slightly inwards,
- * by roughly 0.5 cells for band 1 and 1.5 cells for band 2, about 1%. The slits
+ * by roughly 0.5 cells for band 1 and 1.5 cells for band 2, about 1%. The grid's
+ * anisotropy pushes them out further: the source makes waves along x exactly
+ * 12 cells long, and waves leaving the slits at an angle are a little longer
+ * (0.19% at 17.6 degrees), which by the exact dispersion relation moves band
+ * 1 out by 2.2 cells (4.4%) and band 2 by 3.7 cells (3.6%). Band 1 should
+ * therefore read about 3 to 4% high, the least margin in this file. The slits
  * are 7 cells wide (8 between wall centres), so their lowest mode propagates
  * at lambda = 12 (cut-off at 16) and both slits pass the same wave. */
 

@@ -302,17 +302,26 @@ static void throw_circle(float x, float y)
 static float clamp_x(float x) { return fminf(fmaxf(x, -1.0f), WORLD_W + 1.0f); }
 static float clamp_y(float y) { return fminf(fmaxf(y, -1.0f), WORLD_H + 1.0f); }
 
+static void end_tool(float x, float y)
+{
+    if (g.tool == TOOL_THROW) throw_circle(x, y);
+    else if (g.tool >= 0) pe_drag_end(&world); /* the body keeps its velocity: a fling */
+    g.tool = -1;
+}
+
 static void apply_tools(void)
 {
     DemoPointerState *p = &g.ptr[0];
     const float x = clamp_x(p->x), y = clamp_y(p->y);
-    if (p->pressed) begin_tool((int)params[P_TOOL].value, clamp_x(p->press_x), clamp_y(p->press_y));
-    if ((g.tool == TOOL_BALL || g.tool == TOOL_HAND) && (p->down || p->released)) pe_drag_move(&world, x, y);
-    if (p->released && g.tool >= 0) {
-        if (g.tool == TOOL_THROW) throw_circle(x, y);
-        else pe_drag_end(&world); /* the body keeps its velocity: a fling */
-        g.tool = -1;
+    if (p->pressed) {
+        /* A release and a new press between two calls: finish the old stroke first,
+         * or a missed press would leave the old body held by the engine's drag. */
+        if (g.tool >= 0) end_tool(x, y);
+        begin_tool((int)params[P_TOOL].value, clamp_x(p->press_x), clamp_y(p->press_y));
     }
+    if ((g.tool == TOOL_BALL || g.tool == TOOL_HAND) && (p->down || p->released)) pe_drag_move(&world, x, y);
+    /* Only a pointer that is up now ends the tool; a release before a new press was handled above. */
+    if (p->released && !p->down && g.tool >= 0) end_tool(x, y);
     /* The engine ends a drag by itself when the body is destroyed. */
     if ((g.tool == TOOL_BALL || g.tool == TOOL_HAND) && !world.drag.active) g.tool = -1;
     demo_kit_pointer_consume(p);

@@ -315,9 +315,17 @@ static void apply_tools(void)
 {
     DemoPointerState *p = &g.ptr[0];
     const float x = clamp_x(p->x), y = clamp_y(p->y);
-    if (p->pressed) begin_tool((int)params[P_TOOL].value, clamp_x(p->press_x), clamp_y(p->press_y));
+    if (p->pressed) {
+        /* A release and a new press since the last call: drop the old tool
+         * first (its release point is gone), so a held node is never left
+         * kinematic. */
+        if (g.tool >= 0) cancel_tool();
+        begin_tool((int)params[P_TOOL].value, clamp_x(p->press_x), clamp_y(p->press_y));
+    }
     if (g.tool >= 0 && (p->down || p->released)) drag_tool(x, y);
-    if (p->released && g.tool >= 0) end_tool(x, y);
+    /* Only a pointer that is up now ends the tool: a release followed by a
+     * new press leaves the new press running. */
+    if (p->released && !p->down && g.tool >= 0) end_tool(x, y);
     demo_kit_pointer_consume(p);
 }
 

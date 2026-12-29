@@ -109,7 +109,12 @@ three periods (raised cosine), so switching them adds no burst of short waves.
 | Reflection at the edge | None | under 2% of the incoming height | A 16-cell wave packet (Gaussian envelope, σ = 24 cells) started moving right along a channel between walls on rows 40 and 248. The channel keeps it one guided mode, 2.2° off the normal, so nothing diffracts off the top and bottom bands into the probe. Largest \|u\| at the probe (x = 360) after step 600, over the largest before it. |
 
 Expected sizes, from the analysis above: the envelope pulls each band about 1% towards the axis,
-the reflection should be near 0.1%, and the energy should move only by float rounding.
+the reflection should be near 0.1%, and the energy should move only by float rounding. The grid's
+anisotropy pushes the bands the other way: the source is tuned so waves along x are exactly 12
+cells long, and waves leaving the slits at an angle are slightly longer (0.19% at 17.6°, 0.39% at
+28°). The exact dispersion relation puts the bands 2.2 cells (4.4%) and 3.7 cells (3.6%) further
+out than the formula, so band 1 should read about 3 to 4% high: inside the 5% tolerance, but with
+the least margin of any check here.
 
 Results are written by `make test` and `make test-web` to `results/ripple-native.json` and
 `results/ripple-wasm.json`; the page reads the headline from there. No measured number is typed

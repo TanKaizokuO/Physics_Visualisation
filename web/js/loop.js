@@ -169,7 +169,12 @@ export class FrameLoop {
             const wall = Math.max(0, (now - this.last) / 1000) || 0;
             this.last = now;
             const sim = demo.advance(Math.min(wall, MAX_ELAPSED), BUDGET_MS);
-            if (this.meter.add(sim, wall) && this.hooks.window) this.hooks.window(this.meter.value);
+            if (this.meter.add(sim, wall) && this.hooks.window) {
+                this.hooks.window(this.meter.value);
+                // The hook may switch quality level, which detaches and disposes
+                // this demo: then it must not be read or drawn again.
+                if (this.demo !== demo) return;
+            }
             // Keep going; scheduled before drawing so a slow draw cannot skip a vsync.
             this.schedule();
         }

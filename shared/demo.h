@@ -133,7 +133,10 @@ int demo_init(uint32_t seed, int scene);
  * keeping the leftover for next time. Stop early once `budget_ms` of wall time
  * is used; the time not simulated is dropped, so the demo slows down instead
  * of falling behind. budget_ms <= 0 means no limit (tests). Returns the
- * simulated seconds. Scene-changing tools (pour, draw) run once per call. */
+ * simulated seconds. A demo in slow motion returns the real time it covered
+ * (simulated seconds divided by its slow-motion factor), so the page's speed
+ * reads 1.0 while it keeps up. Scene-changing tools (pour, draw) run once per
+ * call. */
 float demo_advance(float seconds, float budget_ms);
 
 /* One pointer event: id (0 = mouse or first finger), position in world units,

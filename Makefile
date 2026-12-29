@@ -328,9 +328,9 @@ CHECK_WEB     += check-web-iface-$(1)
 .PHONY: check-test-$(1) check-iface-$(1) check-web-test-$(1) check-web-iface-$(1)
 check-test-$(1): $(NATIVE_DIR)/test-$(1)
 	@mkdir -p $(RESULTS_DIR)
-	RESULTS_DIR=$(RESULTS_DIR) ./$(NATIVE_DIR)/test-$(1)
+	RESULTS_DIR=$(RESULTS_DIR) $(NATIVE_DIR)/test-$(1)
 check-iface-$(1): $(NATIVE_DIR)/iface-$(1)
-	./$(NATIVE_DIR)/iface-$(1) $$(IFACE_ARGS)
+	$(NATIVE_DIR)/iface-$(1) $$(IFACE_ARGS)
 check-web-test-$(1): $(WEB_DIR)/test-$(1).js
 	@mkdir -p $(RESULTS_DIR)
 	RESULTS_DIR=$(RESULTS_DIR) $$(NODE) $(WEB_DIR)/test-$(1).js
@@ -342,13 +342,13 @@ check-web-iface-$(1): $(WEB_DIR)/iface-$(1).js
 .PHONY: native-$(1) run-$(1) test-$(1) web-$(1) test-web-$(1) bench-$(1)
 native-$(1): $(NATIVE_DIR)/$(1)
 run-$(1): $(NATIVE_DIR)/$(1)
-	./$(NATIVE_DIR)/$(1)
+	$(NATIVE_DIR)/$(1)
 test-$(1): $$(filter check-test-$(1),$$(CHECK_NATIVE)) check-iface-$(1)
 web-$(1): $(MODULE_DIR)/$(1).mjs
 test-web-$(1): $$(filter check-web-test-$(1),$$(CHECK_WEB)) check-web-iface-$(1)
 bench-$(1): $(NATIVE_DIR)/bench-$(1)
 	@mkdir -p $(BENCH_DIR)
-	./$(NATIVE_DIR)/bench-$(1) --commit $(COMMIT) --json $(BENCH_DIR)/$(1)-native.json $$(BENCH_ARGS)
+	$(NATIVE_DIR)/bench-$(1) --commit $(COMMIT) --json $(BENCH_DIR)/$(1)-native.json $$(BENCH_ARGS)
 endef
 
 $(foreach d,$(DEMOS),$(if $(D_$(d)_VARIANTS),\
@@ -381,13 +381,19 @@ tests-build: $(TESTS_NATIVE) $(IFACES_NATIVE)
 
 web-tests-build: $(TESTS_WEB) $(IFACES_WEB)
 
-# Build every test first, then run them all (make -k test keeps going after a failure).
-test: tests-build
-	@$(MAKE) --no-print-directory test-run
+# Build every test first, then run them all. Both keep going past a failure
+# (-k), so one demo that fails to build or to pass never hides the others'
+# results; the exit status is non-zero if anything failed.
+test:
+	@$(MAKE) --no-print-directory -k tests-build; b=$$?; \
+	  $(MAKE) --no-print-directory -k test-run; r=$$?; \
+	  test $$b -eq 0 && test $$r -eq 0
 test-run: $(CHECK_NATIVE)
 
-test-web: web-tests-build
-	@$(MAKE) --no-print-directory test-web-run
+test-web:
+	@$(MAKE) --no-print-directory -k web-tests-build; b=$$?; \
+	  $(MAKE) --no-print-directory -k test-web-run; r=$$?; \
+	  test $$b -eq 0 && test $$r -eq 0
 test-web-run: $(CHECK_WEB)
 
 web-modules: $(MODULES)
@@ -405,7 +411,7 @@ serve:
 bench: $(BENCHES_NATIVE)
 	@mkdir -p $(BENCH_DIR)
 	@for b in $(BUILDS); do \
-	  ./$(NATIVE_DIR)/bench-$$b --commit $(COMMIT) --json $(BENCH_DIR)/$$b-native.json $(BENCH_ARGS) || exit 1; \
+	  $(NATIVE_DIR)/bench-$$b --commit $(COMMIT) --json $(BENCH_DIR)/$$b-native.json $(BENCH_ARGS) || exit 1; \
 	done
 
 bench-web: $(BENCHES_WEB)

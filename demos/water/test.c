@@ -265,7 +265,7 @@ int main(void)
     printf("water, %s level: spacing %.4f m, %d steps per 1/60 s, state %.2f MB\n", FLUID_LEVEL_NAME,
            (double)DX, STEPS_PER_FRAME, (double)sizeof(Fluid) / 1e6);
     if (demo_abi() != DEMO_ABI) return 2;
-    results_begin("water-" FLUID_LEVEL_NAME);
+    results_begin("water");
     check_dam_front();
     check_still();
     check_dam_break();
