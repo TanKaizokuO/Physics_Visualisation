@@ -59,7 +59,8 @@ static void solve_contacts(PeWorld *w, float invH, float weight)
 
         /* Friction uses the normal impulse so far. With circles it can't change
          * the normal velocity, so both parts share one velocity read. */
-        float vt = dvy * nx - dvx * ny - A->radius * A->spin - B->radius * B->spin;
+        float vt = dvy * nx - dvx * ny - A->radius * A->spin - B->radius * B->spin -
+                   c->surface;
         float limit = c->friction * c->jn;
         float jt = pe_maxf(-limit, pe_minf(c->jt - c->tangentMass * vt, limit));
         float dt = jt - c->jt;
@@ -281,6 +282,7 @@ void pe__solve(PeWorld *w)
                 b->vy *= f;
             }
         }
+        pe__apply_forces(w, h);
         solve_drag(w, h, true);
         solve_links(w, h, true);
         warm_start_contacts(w);

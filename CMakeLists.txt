@@ -13,8 +13,8 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 set(CMAKE_C_FLAGS_RELEASE "-O3")
 
-add_library(pe STATIC src/world.c src/grid.c src/contact.c src/solver.c src/sleep.c
-               src/interact.c)
+file(GLOB PE_SOURCES CONFIGURE_DEPENDS src/*.c)
+add_library(pe STATIC ${PE_SOURCES})
 target_include_directories(pe PUBLIC include)
 # No -ffast-math: runs must repeat bit for bit.
 target_compile_options(pe PRIVATE -Wall -Wextra -Wshadow -Wconversion -Wno-sign-conversion
@@ -29,14 +29,14 @@ if(PE_SANITIZE)
 endif()
 
 enable_testing()
-foreach(t motion collide grid pile interact)
-  if(EXISTS ${CMAKE_SOURCE_DIR}/tests/test_${t}.c)
-    add_executable(test_${t} tests/test_${t}.c)
-    target_include_directories(test_${t} PRIVATE src)
-    target_compile_options(test_${t} PRIVATE -Wall -Wextra)
-    target_link_libraries(test_${t} pe)
-    add_test(NAME ${t} COMMAND test_${t})
-  endif()
+file(GLOB PE_TESTS CONFIGURE_DEPENDS tests/test_*.c)
+foreach(file ${PE_TESTS})
+  get_filename_component(t ${file} NAME_WE)
+  add_executable(${t} ${file})
+  target_include_directories(${t} PRIVATE src)
+  target_compile_options(${t} PRIVATE -Wall -Wextra)
+  target_link_libraries(${t} pe)
+  add_test(NAME ${t} COMMAND ${t})
 endforeach()
 
 if(EXISTS ${CMAKE_SOURCE_DIR}/bench/bench.c)

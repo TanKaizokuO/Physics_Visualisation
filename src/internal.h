@@ -37,6 +37,9 @@ static inline uint32_t pe__key(const PeContact *c) { return ((uint32_t)c->a << 1
 /* solver.c */
 void pe__solve(PeWorld *w);
 
+/* forces.c: runs once per substep, after gravity and before the solve */
+void pe__apply_forces(PeWorld *w, float h);
+
 /* sleep.c */
 void pe__flag_wake(PeWorld *w, int slot);
 void pe__wake_flagged(PeWorld *w);

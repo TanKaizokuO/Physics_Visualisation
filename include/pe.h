@@ -63,6 +63,7 @@ typedef struct PeContact {
     float k;        /* separation = dot(pb - pa, n) + k */
     float normalMass, tangentMass, friction;
     float jn, jt;   /* accumulated impulses per substep */
+    float surface;  /* belt speed: a's surface along (-ny, nx), minus b's */
     float total;    /* normal impulse over the whole step */
     float approach; /* normal velocity at impact; negative = closing */
 } PeContact;
