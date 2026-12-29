@@ -1,0 +1,6 @@
+build/
+/fluid
+third_party/raylib/src/*.o
+third_party/raylib/src/*.a
+build-fine/
+/fluid-fine

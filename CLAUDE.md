@@ -1,0 +1,101 @@
+# Physics_Engines_Demo
+
+Two C physics engines (SPH water, impulse-solver circles) plus new demos (pendulums, ripple tank,
+cloth, optics, destruction), each running natively and in the browser through one small C interface.
+The full specification is `docs/SPEC.md`; requirement IDs such as `WEB-4` refer to it.
+
+Decisions taken on 30 December 2026, which override the spec where they differ: **one repo** (this one;
+the engines are plain folders under `engines/`, not submodules), **MIT license**, **Cloudflare Workers
+Static Assets** for hosting.
+
+## Layout
+
+| Path | What | Rule |
+|---|---|---|
+| `engines/fluid/` | 2D weakly compressible SPH (C11, AVX2) | Has its own Makefile, tests and `CLAUDE.md` |
+| `engines/circles/` | Circle physics `pe` (C11) | Has its own CMake, `check.sh` and `CLAUDE.md` |
+| `shared/demo.h` | **The interface.** Nine functions, the frame and layer structs, the info JSON | Change it only together with every demo, `native/viewer.c` and `web/js/abi.js` |
+| `shared/demo_kit.h` | Clock, fixed steps within a budget, pointer tracking, parameter table, layer helpers | |
+| `shared/rng.h` | Seeded PCG32 | Use it for every random number in a demo |
+| `shared/results.h` | How tests record measured results | Tests only |
+| `demos/<name>/` | One demo: `demo.c` (+ more `.c`), `test.c`, `demo.mk`, `README.md` | |
+| `native/viewer.c` | raylib viewer that draws any demo's layers | |
+| `web/` | The site: `index.html`, `css/`, `js/`, `posters/`, `_headers` | Plain HTML, CSS and ES modules; no framework, no bundler |
+| `tools/` | Build helpers, interface test, wasm test runner, site builder, server | |
+| `results/` | One JSON file per demo and build, written by the tests | Never type a measured number by hand |
+| `Makefile` | Every build command | |
+
+Engines must not know about demos, and demos must not know about the browser (ARC-1). JavaScript
+contains no physics (ARC-2). Nothing in `engines/` includes anything from `shared/`, `demos/` or `web/`.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `make native` | One viewer program per demo (and variant) in `build/native/` |
+| `make web` | Every WebAssembly module plus the site, into `dist/` |
+| `make test` | Interface test and physics tests for every demo, natively |
+| `make test-web` | The same tests built with Emscripten and run in Node |
+| `make serve` | Serves `dist/` on localhost with the headers from `web/_headers` |
+| `make bench` | Times each demo natively |
+
+Emscripten version is pinned in `tools/emsdk-version`. Locally: `source ~/.local/emsdk/emsdk_env.sh`.
+
+## Build conventions
+
+**A demo's files.** Every `demos/<name>/*.c` except `test*.c` is part of the demo. `test.c` holds its
+physics checks and its own `main`. Include paths: `-Ishared -Idemos/<name>` plus the engine's.
+
+**`demos/<name>/demo.mk`** (Make syntax, included by the root Makefile; prefix every variable with the
+demo name):
+
+```make
+DEMOS += water
+water_ENGINE    := fluid        # fluid, circles or none
+water_EXTRA_SRC :=              # sources outside demos/water, e.g. engines/circles/demo/scenes.c
+water_CFLAGS    :=              # extra flags for the demo's own files, both builds
+water_VARIANTS  := low medium high   # optional; one build of everything per variant
+water_VARIANT_FLAGS_low    := -DFLUID_LEVEL=0   # applied to the engine, the demo and its tests
+water_VARIANT_FLAGS_medium := -DFLUID_LEVEL=1
+water_VARIANT_FLAGS_high   := -DFLUID_LEVEL=2
+water_MEMORY_MB := 32           # fixed WebAssembly memory (MEM-1); must hold the whole state
+```
+
+**`engines/<e>/engine.mk`** (paths relative to the repo root):
+
+```make
+fluid_SRC            := engines/fluid/src/pool.c ...   # physics only, never main.c or render.c
+fluid_INC            := -Iengines/fluid/src
+fluid_CFLAGS         :=        # both builds
+fluid_CFLAGS_NATIVE  := -march=native
+fluid_CFLAGS_WEB     := -msimd128 -mavx2 -mfma -DFLUID_NO_THREADS
+fluid_LDLIBS_NATIVE  := -lm -lpthread
+```
+
+**Outputs.** Native: `build/native/<demo>[-<variant>]` (viewer) and `build/native/test-<demo>[-<variant>]`.
+Web: `dist/demos/<demo>[-<variant>].mjs` and `.wasm`, plus test builds in `build/web/`.
+
+**WebAssembly modules** are Emscripten ES modules built with
+`-sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createDemo -sENVIRONMENT=web,worker,node
+-sALLOW_MEMORY_GROWTH=0 -sINITIAL_MEMORY=<MB> -sSTACK_SIZE=262144 -sFILESYSTEM=0
+-sEXPORTED_FUNCTIONS=_demo_abi,_demo_info,_demo_init,_demo_advance,_demo_pointer,_demo_set_param,_demo_get_param,_demo_action,_demo_frame
+-sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP32,HEAPF32,UTF8ToString`. The page imports the `.mjs`, calls
+`await createDemo({ locateFile: () => wasmUrl })`, then uses `module._demo_*` and `module.HEAPF32`.
+Memory never grows, so typed-array views stay valid.
+
+**The site manifest** is `web/js/manifest.js`. It lists every demo, its variants and the module path
+`demos/<demo>[-<variant>].mjs`. `tools/build_site.mjs` copies `web/` into `dist/`, adds a content hash to
+the name of every script and module, and rewrites the references.
+
+## Rules that are easy to break
+
+- No allocation after `demo_init`; keep all state in static storage (MEM-2).
+- Never `-ffast-math`. The circle engine must repeat bit for bit; build it with `-ffp-contract=off` and
+  never with relaxed SIMD (BLD-3, BLD-4).
+- Warnings are errors in `demos/`, `shared/`, `native/` and `tools/` (BLD-6).
+- Each demo picks its own fixed step and uses `demo_kit_advance`, which caps a call at 1/30 s and drops
+  time beyond the budget (TIME-1..3). Demos with steps of 1/60 s or longer blend positions (TIME-4).
+- `demo_set_param` must clamp, ignore non-finite values and unknown ids, and work before `demo_init`.
+- Pack only live items into layers (IF-3). Scene-changing tools run once per `demo_advance` (IF-2).
+- Tests check physics against references with the tolerances in the spec. Never loosen a tolerance to
+  make a test pass; if a correct method cannot meet one, change it in the spec and say why.
