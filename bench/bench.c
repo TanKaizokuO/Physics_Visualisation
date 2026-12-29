@@ -36,6 +36,22 @@ static double worst_overlap_mm(void)
     return (double)worst * 1e3;
 }
 
+/* How much a pile that should be still is buzzing. */
+static double rms_speed_mm(void)
+{
+    double s = 0;
+    for (int i = 0; i < w.slotCount; i++)
+        s += (double)(w.body[i].vx * w.body[i].vx + w.body[i].vy * w.body[i].vy);
+    return sqrt(s / w.bodyCount) * 1e3;
+}
+static void print_colors(void)
+{
+    printf("  batches per colour:");
+    for (int c = 0; c < PE_COLORS; c++)
+        if (w.colorCount[c]) printf(" %d", w.colorStart[c + 1] - w.colorStart[c]);
+    printf("; %d contacts left over\n", w.colorCount[PE_COLORS]);
+}
+
 static float measure(const char *name, int steps)
 {
     double grid = 0, contact = 0, solve = 0, sleep = 0, total = 0;
@@ -55,10 +71,10 @@ static float measure(const char *name, int steps)
     }
     qsort(ms, (size_t)steps, sizeof *ms, cmp);
     qsort(wall, (size_t)steps, sizeof *wall, cmp);
-    printf("%-16s %6d %8d | %6.2f %6.2f %6.2f %6.2f | %5.2f %5.2f %5.2f %5.2f | %6.2f %7d\n", name,
+    printf("%-16s %6d %8d | %6.2f %6.2f %6.2f %6.2f | %5.2f %5.2f %5.2f %5.2f | %6.2f %7.1f %7d\n", name,
            w.bodyCount, most, total / steps, (double)ms[steps / 2], (double)ms[steps * 99 / 100],
            (double)wall[steps * 99 / 100], grid / steps, contact / steps, solve / steps, sleep / steps,
-           worst_overlap_mm(), dropped);
+           worst_overlap_mm(), rms_speed_mm(), dropped);
     fflush(stdout);
     return (float)(total / steps);
 }
@@ -66,7 +82,10 @@ static float measure(const char *name, int steps)
 /* Loose columns filling the box, so the pile is as deep as it can be. */
 static void fill(int n, float width, float height)
 {
-    pe_init(&w, width, height);
+    if (!pe_init(&w, width, height)) {
+        printf("%g x %g m needs too many grid cells\n", (double)width, (double)height);
+        exit(1);
+    }
     w.sleeping = false;
     rng_state = 42;
     int cols = (int)(width / 0.42f);
@@ -88,6 +107,7 @@ static void settled(void)
     fill(10000, 60, 40);
     for (int i = 0; i < 900; i++) pe_step(&w);
     measure("settled", 600);
+    print_colors();
 }
 static void sleeping(void)
 {
@@ -117,15 +137,17 @@ static void gas(void)
 }
 static void scaling(void)
 {
-    static const int n[] = {1000, 2000, 5000, 10000, 16000};
-    for (int i = 0; i < 5; i++) {
+    static const struct { int n; float width, height; } size[] = {
+        {1000, 60, 60}, {2000, 60, 60}, {5000, 60, 60}, {10000, 60, 60}, {16000, 60, 60}, {32000, 75, 78}};
+    for (int i = 0; i < 6; i++) {
         char name[32];
-        fill(n[i], 60, 60);
+        fill(size[i].n, size[i].width, size[i].height);
         for (int s = 0; s < 600; s++) pe_step(&w);
-        snprintf(name, sizeof name, "scale %d", n[i]);
+        snprintf(name, sizeof name, "scale %d", size[i].n);
         float mean = measure(name, 200);
-        printf("  %.0f ns per circle per step\n", (double)mean * 1e6 / n[i]);
+        printf("  %.0f ns per circle per step\n", (double)mean * 1e6 / size[i].n);
     }
+    print_colors();
 }
 
 int main(int argc, char **argv)
@@ -133,8 +155,8 @@ int main(int argc, char **argv)
     static const struct { const char *name; void (*run)(void); } scene[] = {
         {"rain", rain}, {"settled", settled}, {"asleep", sleeping}, {"gas", gas}, {"scaling", scaling}};
     printf("world size %.2f MiB, step budget 16.67 ms\n", (double)sizeof(PeWorld) / 1048576);
-    printf("%-16s %6s %8s | %6s %6s %6s %6s | %5s %5s %5s %5s | %6s %7s\n", "scene", "bodies", "contacts",
-           "mean", "p50", "p99", "wall99", "grid", "pairs", "solve", "sleep", "lap mm", "dropped");
+    printf("%-16s %6s %8s | %6s %6s %6s %6s | %5s %5s %5s %5s | %6s %7s %7s\n", "scene", "bodies", "contacts",
+           "mean", "p50", "p99", "wall99", "grid", "pairs", "solve", "sleep", "lap mm", "rms mm", "dropped");
     for (int i = 0; i < 5; i++) {
         bool wanted = argc < 2;
         for (int a = 1; a < argc; a++) wanted |= strcmp(argv[a], scene[i].name) == 0;
