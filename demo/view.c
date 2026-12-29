@@ -159,9 +159,30 @@ static Color body_color(const PeWorld *w, int slot, ColourMode mode)
 void view_world(const PeWorld *w, ColourMode mode, float alpha)
 {
     DrawRectangleLinesEx((Rectangle){offX, offY, WORLD_W * scale, WORLD_H * scale}, 2, (Color){90, 100, 120, 255});
-    for (int i = 0; i < w->segmentCount; i++)
-        if (w->segment[i].active)
-            DrawLineEx(to_screen(w->segment[i].ax, w->segment[i].ay), to_screen(w->segment[i].bx, w->segment[i].by), 3, (Color){210, 215, 225, 255});
+    for (int i = 0; i < w->zoneSlots; i++) {
+        const PeZone *z = &w->zone[i];
+        if (!w->zoneOn[i]) continue;
+        Vector2 top = to_screen(z->x0, z->y1);
+        DrawRectangleV(top, (Vector2){(z->x1 - z->x0) * scale, (z->y1 - z->y0) * scale},
+                       z->kind == PE_ZONE_FLUID ? (Color){40, 90, 160, 110} : (Color){150, 170, 190, 28});
+    }
+    for (int i = 0; i < w->segmentCount; i++) {
+        const PeSegment *s = &w->segment[i];
+        if (!s->active) continue;
+        DrawLineEx(to_screen(s->ax, s->ay), to_screen(s->bx, s->by), 3, (Color){210, 215, 225, 255});
+        if (w->belt[i] == 0) continue;
+        /* Dots that travel with the belt. */
+        float len = hypotf(s->bx - s->ax, s->by - s->ay);
+        float shift = fmodf((float)w->stepCount * PE_DT * w->belt[i], 1);
+        for (float d = shift < 0 ? shift + 1 : shift; d < len; d += 1)
+            DrawCircleV(to_screen(s->ax + (s->bx - s->ax) * d / len, s->ay + (s->by - s->ay) * d / len), 4, (Color){250, 190, 70, 255});
+    }
+    for (int i = 0; i < w->attractorSlots; i++) {
+        const PeAttractor *a = &w->attractor[i];
+        if (!w->attractorOn[i] || a->body) continue;
+        Vector2 p = to_screen(a->x, a->y);
+        DrawCircleGradient(p, 1.5f * scale, (Color){255, 220, 130, 220}, (Color){255, 170, 60, 0});
+    }
     for (int i = 0; i < w->linkSlots; i++) {
         const PeLink *l = &w->link[i];
         if (!l->active) continue;
@@ -211,7 +232,7 @@ void view_help(const PeWorld *w, const Controls *c, ColourMode mode, float speed
         "C colour   Z slow motion",
         "space pause   N single step",
         "E explode   X delete   S sleeping",
-        "1-5 scenes   H hide help",
+        "1-8 scenes   H hide help",
     };
     char line[6][96];
     snprintf(line[0], sizeof line[0], "tool      %s", tools[c->tool]);

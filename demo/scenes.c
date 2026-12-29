@@ -110,7 +110,53 @@ static void scene_empty(void)
 {
     reset("Empty");
 }
-static void (*const scenes[])(void) = {scene_pile, scene_funnel, scene_links, scene_gas, scene_empty};
+static void scene_planets(void)
+{
+    reset("Attraction");
+    w->gravityY = 0;
+    w->angularDamping = 0;
+    const float cx = 30, cy = 20, pull = 400;
+    pe_add_attractor(w, &(PeAttractor){.x = cx, .y = cy, .strength = pull, .softening = 1});
+    PeId moon = 0;
+    for (int i = 0; i < 2500; i++) { /* a ring on circular orbits, and one moon */
+        float r = i ? rnd(6, 15) : 17.5f, a = rnd(0, 6.2831853f), v = sqrtf(pull / r);
+        PeBodyDef d = pe_body_def(cx + r * cosf(a), cy + r * sinf(a), i ? rnd(0.1f, 0.15f) : 0.2f);
+        d.vx = -v * sinf(a);
+        d.vy = v * cosf(a);
+        d.material = (uint8_t)(i ? 0 : steel);
+        PeId id = pe_spawn(w, &d);
+        if (i == 0) moon = id;
+    }
+    pe_add_attractor(w, &(PeAttractor){.strength = 25, .softening = 0.5f, .body = moon});
+}
+static void scene_water(void)
+{
+    reset("Water and wind");
+    pe_add_zone(w, &(PeZone){.kind = PE_ZONE_FLUID, .x1 = WORLD_W, .y1 = 14, .drag = 1.5f, .density = 1.3f});
+    pe_add_zone(w, &(PeZone){.kind = PE_ZONE_WIND, .x0 = 40, .y0 = 14, .x1 = WORLD_W, .y1 = 26, .vx = -8, .drag = 1});
+    block(3000, 5, 18, 50); /* steel sinks, the rest floats */
+}
+static void scene_machines(void)
+{
+    reset("Belts, motors and an air lift");
+    /* Zigzag belts carry everything down to a jet of air that lifts it again. */
+    static const float belts[][5] = {
+        {4, 34, 48, 31, 6}, {56, 25, 14, 22, 6}, {8, 16, 48, 13, 6}, {60, 5, 4, 2, 7}};
+    for (int i = 0; i < 4; i++)
+        pe_set_belt(w, pe_add_segment(w, belts[i][0], belts[i][1], belts[i][2], belts[i][3], 0), belts[i][4]);
+    pe_add_segment(w, 4, 34, 4, 5, 0);
+    pe_add_segment(w, 0, 37, 3, 40, 0);
+    pe_add_zone(w, &(PeZone){.kind = PE_ZONE_WIND, .x0 = 0, .y0 = 0, .x1 = 4, .y1 = 37, .vx = 0, .vy = 20, .drag = 4});
+    block(1200, 8, 35, 38);
+    for (int i = 0; i < 8; i++) { /* two-wheeled carts that drive against the belt */
+        PeId a = put(22 + (float)i * 3, 27, 0.2f, rubber), b = put(23 + (float)i * 3, 27, 0.2f, rubber);
+        pe_add_link(w, &(PeLinkDef){.a = a, .b = b});
+        pe_set_motor(w, a, -60, 0.5f);
+        pe_set_motor(w, b, -60, 0.5f);
+    }
+}
+static void (*const scenes[])(void) = {scene_pile, scene_funnel, scene_links, scene_gas, scene_empty,
+                                       scene_planets, scene_water, scene_machines};
 
 void scene_load(PeWorld *world, int index)
 {

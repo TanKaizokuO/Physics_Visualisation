@@ -9,7 +9,7 @@
 
 /* ---- scenes.c ---- */
 
-#define SCENE_COUNT 5
+#define SCENE_COUNT 8
 void scene_load(PeWorld *w, int index);
 const char *scene_name(void);
 void spawn_burst(PeWorld *w, float x, float y); /* a few random circles */
