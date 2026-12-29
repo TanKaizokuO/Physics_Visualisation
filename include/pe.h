@@ -263,7 +263,8 @@ typedef struct PeWorld {
 bool pe_init(PeWorld *w, float width, float height);
 void pe_step(PeWorld *w);
 /* Use up to `count` threads, the caller's included, and return how many it will
- * be. Results are the same for any count. pe_init() goes back to one. Worlds may
+ * be. Not worth it yet: measured at 10,000 circles, one thread is the fastest
+ * (see CLAUDE.md). Results are the same for any count. pe_init() goes back to one. Worlds may
  * be stepped at the same time from different threads, but share the workers. */
 int pe_set_threads(PeWorld *w, int count);
 uint64_t pe_hash(const PeWorld *w); /* fingerprint of the full motion state */

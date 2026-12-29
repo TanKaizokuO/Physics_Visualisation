@@ -20,3 +20,10 @@ Rules that are easy to break:
 - `PE_PAIR_REACH` sets the cell sizes. Faster pairs are found by `path_pairs` in `src/contact.c`.
 - Results must not depend on the thread count. Work given to `pe__parallel` may not touch what another
   part writes; within a colour, contacts share no moving body (see `src/solver.c`, `src/threads.c`).
+
+Threads, as measured on 2026-12-30 with 10,000 settled circles on cpus 0-5: solving takes 0.90 ms with 1
+thread, 1.30 with 2, 1.2 with 4; at 32,000, 3.7 ms with 1 and 2.9-3.8 with 6. The pool is fine (independent
+work runs 4.5x faster on 5 threads). The loss is bodies on the borders between threads, which change cores
+once per colour: about 4,300 cache lines per substep with 2 threads. Ideas not tried: cut the world into
+upright bands (piles are wider than tall), run each thread's inner contacts without waiting for the others
+and the border ones after, and thread pair finding in the same bands.
