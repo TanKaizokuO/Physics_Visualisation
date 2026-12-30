@@ -1,0 +1,27 @@
+{
+  "demo": "boxes",
+  "build": "native",
+  "commit": "7f45f9a",
+  "checks": [
+    {"name": "D1 slope at tan = 0.980 mu: distance slid from 1 s to 5 s (sticks)", "measured": 0, "reference": 0, "error": 0, "tolerance": 0.001, "unit": "m", "pass": true, "headline": false},
+    {"name": "D1 slope at tan = 1.020 mu: acceleration vs g (sin - mu cos)", "measured": 0.087390958279000161, "reference": 0.087390958278997594, "error": 2.9378219383396872e-14, "tolerance": 0.050000000000000003, "unit": "m/s^2", "pass": true, "headline": true},
+    {"name": "D1 slope at tan = 0.995 mu: distance slid from 1 s to 5 s (sticks)", "measured": 0, "reference": 0, "error": 0, "tolerance": 0.001, "unit": "m", "pass": true, "headline": false},
+    {"name": "D1 slope at tan = 1.005 mu: acceleration vs g (sin - mu cos)", "measured": 0.021913869206156671, "reference": 0.021913869206155345, "error": 6.047899269536625e-14, "tolerance": 0.050000000000000003, "unit": "m/s^2", "pass": true, "headline": false},
+    {"name": "D2 box against box, gravity off: momentum (error = change / start)", "measured": 3, "reference": 3, "error": 3.7007434154171883e-17, "tolerance": 0.001, "unit": "kg m/s", "pass": true, "headline": false},
+    {"name": "D2 box against box at 12 m/s: deepest overlap", "measured": 0, "reference": 0, "error": 0, "tolerance": 0.01, "unit": "m", "pass": true, "headline": false},
+    {"name": "D2 head-on bounce: separation / approach speed (restitution 0.5)", "measured": 0.49999999997050887, "reference": 0.5, "error": 5.8982263517748379e-11, "tolerance": 0.02, "unit": "", "pass": true, "headline": false},
+    {"name": "D3 ten boxes, sleeping off: largest sideways drift from 1 s to 60 s", "measured": 0.00071481143175766704, "reference": 0, "error": 0.00071481143175766704, "tolerance": 0.01, "unit": "m", "pass": true, "headline": false},
+    {"name": "D3 ten boxes, sleeping off: top box height change from 1 s to 60 s", "measured": 4.9555576975279791e-07, "reference": 0, "error": 4.9555576975279791e-07, "tolerance": 0.01, "unit": "m", "pass": true, "headline": false},
+    {"name": "D3 ten boxes: time to fall asleep once sleeping is on", "measured": 0.51666666666666661, "reference": 0.5, "error": 0.51666666666666661, "tolerance": 2, "unit": "s", "pass": true, "headline": false},
+    {"name": "D3 Tall stack scene (10, 15, 20 boxes) after 60 s: highest corner change", "measured": 7.9948252690037753, "reference": 7.9947519411274852, "error": 7.3327876290107952e-05, "tolerance": 0.02, "unit": "m", "pass": true, "headline": false},
+    {"name": "D4 joint pulled down: load at which it breaks", "measured": 20.002933333331907, "reference": 20, "error": 0.00014666666659532979, "tolerance": 0.050000000000000003, "unit": "N", "pass": true, "headline": false},
+    {"name": "D4 joint pulled sideways: load at which it breaks", "measured": 19.961804631846178, "reference": 20, "error": 0.0019097684076911036, "tolerance": 0.050000000000000003, "unit": "N", "pass": true, "headline": false},
+    {"name": "D5 total mass after cutting (exact)", "measured": 1.7600000000002183, "reference": 1.7600000000002183, "error": 0, "tolerance": 0, "unit": "kg", "pass": true, "headline": false},
+    {"name": "D5 momentum after cutting (relative change)", "measured": 0.55742622830234312, "reference": 0.55742622830290711, "error": 1.8039718386920853e-12, "tolerance": 1.0000000000000001e-09, "unit": "kg m/s", "pass": true, "headline": false},
+    {"name": "D5 angular momentum after cutting (relative change)", "measured": 0.82974999999838284, "reference": 0.82975000000110899, "error": 3.2855108610586664e-12, "tolerance": 1.0000000000000001e-09, "unit": "kg m^2/s", "pass": true, "headline": false},
+    {"name": "D5 kinetic energy after cutting (relative change)", "measured": 2.2259749999999445, "reference": 2.2259750000001484, "error": 9.1571984106364695e-14, "tolerance": 1.0000000000000001e-09, "unit": "J", "pass": true, "headline": false},
+    {"name": "D5 centre of mass after cutting (shift)", "measured": 2.217975538875204e-13, "reference": 0, "error": 2.217975538875204e-13, "tolerance": 1.0000000000000001e-09, "unit": "m", "pass": true, "headline": false},
+    {"name": "D5 momentum of the pieces 2 s after cutting, gravity off", "measured": 0.55742622830234312, "reference": 0.55742622830290711, "error": 1.8036627081595169e-12, "tolerance": 0.001, "unit": "kg m/s", "pass": true, "headline": false},
+    {"name": "D5 Cut tool across the pyramid's top box: total mass (exact)", "measured": 13.75, "reference": 13.75, "error": 0, "tolerance": 0, "unit": "kg", "pass": true, "headline": false}
+  ]
+}
