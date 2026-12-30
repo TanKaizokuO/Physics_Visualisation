@@ -77,8 +77,69 @@ int dx_break(PeWorld *w, DxBonds *b);
 /* Sets the breaking force of every breakable bond. */
 void dx_set_strength(DxBonds *b, float breakForce);
 
+/* ---- The strip test ----------------------------------------------------------------
+ * A strip of bonded circles hung from its top row, with a heavy grip at the
+ * bottom, built the same way for test.c's headline check and for the demo's
+ * Strip test scene (see test.c for why this set-up gives a clean reference):
+ *   - DX_STRIP_COLS x DX_STRIP_ROWS lattice; the bottom DX_STRIP_GRIP rows use
+ *     the heavy material (the weight), the rest the light one;
+ *   - bonds inside the grip never break (the grip is the clamp, not the
+ *     specimen);
+ *   - the horizontal bonds of even rows become rods of their length that never
+ *     break, so the rows keep their length (they cross no row interface);
+ *   - each top-row circle hangs from two fixed points by rods, in a V, so the
+ *     strip cannot swing.
+ * The caller sets up the world (size, substeps, gravity 0, sleeping off) and
+ * raises gravity itself. */
+
+#define DX_STRIP_COLS 6
+#define DX_STRIP_ROWS 14
+#define DX_STRIP_GRIP 3       /* bottom rows of dense circles: the weight being hung */
+#define DX_STRIP_GRIP_DENSITY 40.0f /* the light rows have density 1         */
+#define DX_STRIP_MAX  (DX_STRIP_COLS * DX_STRIP_ROWS)
+#define DX_STRIP_TOP_MAX (2 * DX_STRIP_COLS) /* bonds across one row interface  */
+
+typedef struct DxStrip {
+    int     n;                         /* circles                                  */
+    PeId    ids[DX_STRIP_MAX];
+    uint8_t row[DX_STRIP_MAX];         /* lattice row of each, 0 at the bottom     */
+    int     topCount;                  /* bonds across the interface under the top row */
+    int     top[DX_STRIP_TOP_MAX];     /* their indexes in DxBonds                 */
+    double  topDy[DX_STRIP_TOP_MAX];   /* |vertical extent| of each, as built, m   */
+    double  topLen[DX_STRIP_TOP_MAX];  /* its length as built, m: |cos| = topDy / topLen */
+    double  hung;                      /* kg: everything below the top row         */
+    uint8_t reached[PE_MAX_BODIES];    /* by slot: last result of dx_strip_attached */
+} DxStrip;
+
+/* Builds the strip with cell (0, 0) at (x0, y0), breakable bonds at
+ * breakForce, and the grip in material `heavy`. Resets `b` first. Returns the
+ * number of circles (0 if the world is full). */
+int dx_strip_build(PeWorld *w, DxBonds *b, DxStrip *s, float x0, float y0, int light, int heavy,
+                   float breakForce);
+
+/* Predicted breaking load: the sum over the bonds across the top interface of
+ * breakForce * |cos(angle to the vertical)|, angles as built, breaking forces
+ * as they are now (so it follows dx_set_strength). */
+double dx_strip_reference(const DxBonds *b, const DxStrip *s);
+
+/* Vertical force the top interface carries now: the sum over its live bonds
+ * of load * |cos(angle to the vertical)|, angles from the current positions. */
+double dx_strip_top_force(const PeWorld *w, const DxBonds *b, const DxStrip *s);
+
+/* 1 if some circle of the grip can still be reached from the top row through
+ * live bonds (contacts cannot pull, so bonds alone hold the strip). Fills
+ * s->reached. */
+int dx_strip_attached(const DxBonds *b, DxStrip *s);
+
+/* Mass of the strip's circles below the top row whose s->reached is
+ * `reached` (0 or 1), from the last dx_strip_attached. */
+double dx_strip_mass(const PeWorld *w, const DxStrip *s, int reached);
+
 /* Defined by demo.c: the demo's world and bonds, so test.c can use them. */
 PeWorld *destruction_world(void);
 DxBonds *destruction_bonds(void);
+/* The autoplay keyframes of demo_info, as `count` groups of t, x, y, buttons,
+ * and the loop length in seconds, so test.c can play them. */
+const float *destruction_autoplay(int *count, float *loop_s);
 
 #endif /* DX_BONDS_H */

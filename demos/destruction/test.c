@@ -8,6 +8,18 @@
  *      the pull (10%). The weight is raised by slowly raising gravity, which
  *      the engine applies in every substep, so the load grows smoothly.
  *   3. Momentum is conserved through a collision with gravity off (0.1%).
+ *   4. The demo's live charts (interface version 2): in the Wall scene, driven
+ *      by the autoplay keyframes exactly as the page plays them, and in the
+ *      Strip test scene, every chart the frame reports is the designed one
+ *      (index, series count), its measured series is filled and every point
+ *      is finite (exact).
+ *   5. The autoplay's press grabs the wrecking ball and the swing it lets go
+ *      breaks bonds (at least one).
+ *   6. The Strip test scene, through shared/demo.h, comes apart where its
+ *      chart says: the weight hung at its last point against the predicted
+ *      breaking load the scene reports (10%, the headline's tolerance, since
+ *      it is the same strip; a check of the scene and its chart, not a second
+ *      headline).
  *
  * Why the strip is the headline: it is the only check that tests breaking
  * itself, the thing this demo is about; the tower check is pass or fail, and
@@ -40,14 +52,18 @@
 #include "pe.h"
 #include "results.h"
 
-#define SCENE_TOWERS  1     /* demo.c's scene list: Wall, Towers, Bridge       */
+#define SCENE_WALL    0     /* demo.c's scene list: Wall, Towers, Bridge, Strip test */
+#define SCENE_TOWERS  1
+#define SCENE_STRIP   3
 #define DEMO_STRENGTH 50.0f /* demo.c's default bond strength, N              */
+#define CHART_PEAK    0     /* demo.c's "charts" list                          */
+#define CHART_INTACT  1
+#define CHART_STRIP   2
+#define METRIC_BROKEN  2    /* demo.c's "metrics" list                         */
+#define METRIC_PREDICT 6
 #define BRICK_RADIUS_MAX 0.15f /* bricks are DX_RADIUS; the ball is 0.3 m or more */
 
 static PeId ids[512];
-static uint8_t reached[PE_MAX_BODIES];
-
-static int slot_of(PeId id) { return (int)(id & 0xFFFFu); }
 
 /* Height of the highest brick (any body smaller than the ball). */
 static float highest_brick(const PeWorld *w)
@@ -84,61 +100,7 @@ static void check_tower(void)
 
 /* ---- The strip ------------------------------------------------------------------ */
 
-#define STRIP_COLS 6
-#define STRIP_ROWS 14
-#define STRIP_GRIP 3 /* bottom rows of dense circles: the weight being hung */
-
-typedef struct StripMats { int light, heavy; } StripMats;
-
-static int strip_cell(int i, int j, void *ctx)
-{
-    (void)i;
-    const StripMats *m = ctx;
-    return j < STRIP_GRIP ? m->heavy : m->light;
-}
-
-static int row_of(float y, float y0)
-{
-    return (int)floorf((y - y0) / DX_ROW + 0.5f);
-}
-
-/* 1 if some circle of the grip can still be reached from the anchored top row
- * through whole bonds. Contacts cannot pull, so bonds alone hold the strip. */
-static int grip_attached(const PeWorld *w, const DxBonds *b, int n, float y0)
-{
-    memset(reached, 0, sizeof reached);
-    for (int k = 0; k < n; k++) {
-        const PeBody *p = pe_get(w, ids[k]);
-        if (p && row_of(p->y, y0) >= STRIP_ROWS - 1) reached[slot_of(ids[k])] = 1;
-    }
-    for (int changed = 1; changed;) {
-        changed = 0;
-        for (int k = 0; k < b->count; k++) {
-            if (!b->live[k]) continue;
-            int sa = slot_of(b->a[k]), sb = slot_of(b->b[k]);
-            if (reached[sa] != reached[sb]) {
-                reached[sa] = reached[sb] = 1;
-                changed = 1;
-            }
-        }
-    }
-    for (int k = 0; k < n; k++)
-        if (reached[slot_of(ids[k])] == 0) {
-            const PeBody *p = pe_get(w, ids[k]);
-            if (p && row_of(p->y, y0) < STRIP_GRIP) return 0;
-        }
-    return 1;
-}
-
-/* Turns bond k into a rod of its current length that never breaks. It stays in
- * the bond table, so grip_attached() still follows it. */
-static void hold_length(PeWorld *w, DxBonds *b, int k)
-{
-    pe_remove_link(w, b->link[k]);
-    PeLinkDef rod = {.a = b->a[k], .b = b->b[k], .length = 0.0f, .kind = PE_LINK_ROD, .breakForce = 0.0f};
-    b->link[k] = pe_add_link(w, &rod);
-    b->breakForce[k] = 0.0f;
-}
+static DxStrip strip;
 
 static void check_strip(void)
 {
@@ -149,44 +111,14 @@ static void check_strip(void)
     w->substeps = DX_SUBSTEPS;
     w->gravityY = w->lastGravityY = 0.0f;
     w->sleeping = false;
-    StripMats m;
-    m.light = pe_add_material(w, (PeMaterial){.friction = 0.6f, .restitution = 0.05f, .density = 1.0f});
-    m.heavy = pe_add_material(w, (PeMaterial){.friction = 0.6f, .restitution = 0.05f, .density = 40.0f});
-    dx_bonds_reset(b);
-    const int n = dx_lattice(w, x0, y0, STRIP_COLS, STRIP_ROWS, DX_RADIUS, 0, strip_cell, &m, ids, 512);
-    dx_bond_all(w, b, ids, n, DEMO_STRENGTH);
-
-    /* Bonds inside the grip never break: the grip is the clamp, not the
-     * specimen. Even rows keep their length (see the top of this file). The
-     * reference is the interface under the top row. */
-    double reference = 0.0;
-    for (int k = 0; k < b->count; k++) {
-        const PeBody *A = pe_get(w, b->a[k]), *B = pe_get(w, b->b[k]);
-        const int ra = row_of(A->y, y0), rb = row_of(B->y, y0);
-        if (ra < STRIP_GRIP && rb < STRIP_GRIP) b->breakForce[k] = 0.0f;
-        if (ra == rb && ra % 2 == 0) hold_length(w, b, k);
-        const int lo = ra < rb ? ra : rb, hi = ra < rb ? rb : ra;
-        if (lo == STRIP_ROWS - 2 && hi == STRIP_ROWS - 1) {
-            const double dx = B->x - A->x, dy = B->y - A->y;
-            reference += b->breakForce[k] * fabs(dy) / sqrt(dx * dx + dy * dy);
-        }
-    }
-
-    /* Hang the top row from fixed points: two rods per circle, in a V, so it
-     * cannot swing. These are ordinary engine links, not bonds. */
-    double hung = 0.0;
-    for (int k = 0; k < n; k++) {
-        const PeBody *p = pe_get(w, ids[k]);
-        if (row_of(p->y, y0) < STRIP_ROWS - 1) {
-            hung += pe_mass(w, ids[k]);
-            continue;
-        }
-        for (int side = -1; side <= 1; side += 2) {
-            PeLinkDef rod = {.a = 0, .b = ids[k], .anchorX = p->x + 0.2f * (float)side, .anchorY = p->y + 0.3f,
-                             .length = 0.0f, .kind = PE_LINK_ROD, .breakForce = 0.0f};
-            pe_add_link(w, &rod);
-        }
-    }
+    const int light = pe_add_material(w, (PeMaterial){.friction = 0.6f, .restitution = 0.05f, .density = 1.0f});
+    const int heavy =
+        pe_add_material(w, (PeMaterial){.friction = 0.6f, .restitution = 0.05f, .density = DX_STRIP_GRIP_DENSITY});
+    /* bonds.c builds the strip as described at the top of this file: grip
+     * bonds unbreakable, even rows held at their length by rods, the top row
+     * hung by rods in a V. The reference is the interface under the top row. */
+    dx_strip_build(w, b, &strip, x0, y0, light, heavy, DEMO_STRENGTH);
+    const double reference = dx_strip_reference(b, &strip), hung = strip.hung;
 
     /* Raise gravity from 0, reaching the predicted breaking value after
      * about 12 s: slow next to the strip's own sway (about 2 Hz). */
@@ -197,12 +129,9 @@ static void check_strip(void)
         w->gravityY = -gNow;
         pe_step(w);
         dx_measure(w, b);
-        if (dx_break(w, b) == 0 || grip_attached(w, b, n, y0)) continue;
+        if (dx_break(w, b) == 0 || dx_strip_attached(b, &strip)) continue;
         /* The load that opened it: the weight of everything now cut off. */
-        double below = 0.0;
-        for (int k = 0; k < n; k++)
-            if (!reached[slot_of(ids[k])]) below += pe_mass(w, ids[k]);
-        measured = gNow * below;
+        measured = gNow * dx_strip_mass(w, &strip, 0);
         break;
     }
     const double err = fabs(measured - reference) / reference;
@@ -264,11 +193,143 @@ static void check_momentum(void)
     if (!(given > 0.05)) printf("     (the ball passed on only %.1f%% of its momentum)\n", 100.0 * given);
 }
 
+/* ---- Charts, autoplay and the Strip test scene ----------------------------------- */
+
+/* Problems found in the frame's charts against the design: `want` lists the
+ * chart indexes expected, in order, and `series` their series counts. */
+static int chart_problems(const DemoFrame *f, const int *want, const int *series, int n, const char *scene)
+{
+    int bad = 0;
+    if (f->chart_count != n) {
+        printf("     (%s: %d charts, expected %d)\n", scene, (int)f->chart_count, n);
+        return 1;
+    }
+    for (int i = 0; i < n; i++) {
+        const DemoChart *c = &f->charts[i];
+        if (c->kind != DEMO_CHART_LINE || c->info != want[i] || c->series_count != series[i]) {
+            printf("     (%s: chart %d is kind %d, info %d, %d series; expected info %d, %d series)\n", scene, i,
+                   (int)c->kind, (int)c->info, (int)c->series_count, want[i], series[i]);
+            bad++;
+            continue;
+        }
+        if (!isfinite(c->x0) || !isfinite(c->y0) || !isfinite(c->x1) || !isfinite(c->y1)) bad++;
+        if (c->series[0].count <= 0) {
+            printf("     (%s: chart %d's measured series is empty)\n", scene, i);
+            bad++;
+        }
+        if (series[i] > 1 && c->series[1].count != 2) {
+            printf("     (%s: chart %d's reference has %d points, expected 2)\n", scene, i, (int)c->series[1].count);
+            bad++;
+        }
+        for (int s = 0; s < c->series_count; s++) {
+            const DemoSeries *sr = &c->series[s];
+            if (sr->count > 0 && !sr->data) bad++;
+            for (int k = 0; sr->data && k < 2 * sr->count; k++)
+                if (!isfinite(sr->data[k])) {
+                    printf("     (%s: chart %d series %d point %d is not finite)\n", scene, i, s, k / 2);
+                    bad++;
+                    break;
+                }
+        }
+    }
+    return bad;
+}
+
+/* Pointer state at time t of the autoplay loop, as the page plays it (see
+ * shared/demo.h): x and y linear between keys, the buttons of the key
+ * before, nothing held before the first key. */
+static void autoplay_at(const float *k, int n, double t, float *x, float *y, int *b)
+{
+    if (t < k[0]) {
+        *x = k[1];
+        *y = k[2];
+        *b = DEMO_BUTTON_NONE;
+        return;
+    }
+    int i = 0;
+    while (i + 1 < n && k[4 * (i + 1)] <= t) i++;
+    const int j = i + 1 < n ? i + 1 : i;
+    const double a = j > i && k[4 * j] > k[4 * i] ? (t - k[4 * i]) / (k[4 * j] - k[4 * i]) : 0.0;
+    *x = (float)(k[4 * i + 1] + (k[4 * j + 1] - k[4 * i + 1]) * a);
+    *y = (float)(k[4 * i + 2] + (k[4 * j + 2] - k[4 * i + 2]) * a);
+    *b = (int)k[4 * i + 3];
+}
+
+static void check_charts(void)
+{
+    int bad = 0;
+
+    /* The Wall scene, one autoplay loop at 60 events a second. */
+    int keys = 0;
+    float loop = 0.0f;
+    const float *k = destruction_autoplay(&keys, &loop);
+    int grabbed = 0, released = 0, held = 0;
+    float brokenAtRelease = 0.0f, brokenAtEnd = 0.0f;
+    if (!demo_init(1, SCENE_WALL) || keys < 1) {
+        bad++;
+    } else {
+        const PeWorld *w = destruction_world();
+        const int frames = (int)ceilf(loop * 60.0f);
+        for (int f = 0; f <= frames; f++) {
+            float x, y;
+            int b;
+            autoplay_at(k, keys, f / 60.0, &x, &y, &b);
+            if (f == frames) b = DEMO_BUTTON_NONE; /* the page releases at loop_s */
+            demo_pointer(0, x, y, b);
+            demo_advance(PE_DT, 0.0f);
+            const DemoFrame *fr = demo_frame();
+            if (b && w->drag.active) grabbed = 1;
+            if (held && !b && !released) {
+                released = 1;
+                brokenAtRelease = fr->metrics[METRIC_BROKEN];
+            }
+            held = b != 0;
+            brokenAtEnd = fr->metrics[METRIC_BROKEN];
+        }
+        static const int wallCharts[2] = {CHART_PEAK, CHART_INTACT}, wallSeries[2] = {2, 1};
+        bad += chart_problems(demo_frame(), wallCharts, wallSeries, 2, "Wall");
+    }
+
+    /* The Strip test scene until its chart stops growing (it comes apart),
+     * at most 20 s. */
+    double weightAtBreak = NAN, predicted = NAN;
+    if (!demo_init(1, SCENE_STRIP)) {
+        bad++;
+    } else {
+        int last = -1, still = 0;
+        for (int f = 0; f < 20 * 60 && still < 30; f++) {
+            demo_advance(PE_DT, 0.0f);
+            const DemoFrame *fr = demo_frame();
+            const int n = fr->chart_count > 0 ? fr->charts[0].series[0].count : 0;
+            still = n == last ? still + 1 : 0;
+            last = n;
+        }
+        const DemoFrame *fr = demo_frame();
+        static const int stripCharts[1] = {CHART_STRIP}, stripSeries[1] = {2};
+        bad += chart_problems(fr, stripCharts, stripSeries, 1, "Strip test");
+        const DemoSeries *m = fr->chart_count > 0 ? &fr->charts[0].series[0] : NULL;
+        if (still >= 30 && m && m->count > 0) weightAtBreak = m->data[2 * m->count - 2];
+        predicted = fr->metrics[METRIC_PREDICT];
+    }
+
+    results_check("Charts: designed charts, measured series filled, points finite", bad, 0.0, bad, 0.0, "problems",
+                  bad == 0, 0);
+    const double broken = brokenAtEnd - brokenAtRelease;
+    const int swung = grabbed && released && broken >= 1.0;
+    results_check("Autoplay (Wall): bonds broken by the swing it lets go, at least 1", broken, 1.0, swung ? 0.0 : 1.0,
+                  0.0, "bonds", swung, 0);
+    if (!grabbed) printf("     (the autoplay's press did not grab the wrecking ball)\n");
+    const double err = fabs(weightAtBreak - predicted) / predicted;
+    results_check("Strip test scene: weight hung when it came apart vs predicted", weightAtBreak, predicted, err, 0.10,
+                  "N", err <= 0.10, 0);
+}
+
 int main(void)
 {
     results_begin("destruction");
     check_tower();
     check_strip();
     check_momentum();
+    check_charts();
     return results_end();
 }

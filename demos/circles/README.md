@@ -53,6 +53,7 @@ and nothing was set, after four more frames so the last blended picture is the s
 | Bounce, Friction | The default material's restitution (0 to 1) and friction (0 to 2). Every other material moves by the same amount, as with the native demo's keys. These carry over between scenes |
 | Colour | Material, speed (0 to 10 m/s), or pressure (contact force on each circle, square-root scale against a slowly following maximum) |
 | World | Large 60 × 40 m, or Small 15 × 10 m for phones (`"touch": 1`). Applied by the next `demo_init` |
+| Show contacts (Inside view) | Draws every contact of the last step, coloured by its solver group (below) |
 
 Only the first pointer (id 0) drives the tools: the engine has one drag (TCH-4).
 
@@ -80,6 +81,7 @@ they would jam.
 | Attraction | 2,500 circles orbiting a point, and a moon | 156 circles; lengths ×¼, pull ×1/64, so orbits keep their periods |
 | Belts and motors | 1,200 circles, 4 belts, an air lift, 8 motor carts | 66 circles, belts at half speed, 4 carts |
 | Big pile (laptop only) | 10,000 circles | 700 circles, about as many as fit |
+| Momentum test | `test.c`'s momentum check: 2 × 400 circles of four materials (seed 11) meet at 7 m/s, gravity and sleeping off | 2 × 100 circles in the same pattern |
 
 **These counts are estimates, not measurements** (CIR-6: physics at most 8 ms per frame). They start from
 the one figure measured so far: about 1.86 ms per step for 10,000 awake circles, natively on one core of
@@ -98,7 +100,7 @@ seconds, without adding speed. The small-world counts were chosen so this does n
 
 ## Layers
 
-Every frame has the same seven layers, some possibly empty, so a renderer can keep one buffer for each.
+Every frame has the same eight layers, some possibly empty, so a renderer can keep one buffer for each.
 Line widths are in metres.
 
 | # | Kind | Palette | Contents |
@@ -110,6 +112,47 @@ Line widths are in metres.
 | 4 | Points | Heat | Belt markers moving with the belt; attractors and motors as ghosts |
 | 5 | Lines | Mono, ghost | Tool previews: the wall being drawn, the rope's line, the hand's spring |
 | 6 | Points | Mono, ghost | Tool previews: the rope's circles, the wall's snapped end, the eraser |
+| 7 | Lines | Material | Inside view (Show contacts), empty when off: one line per contact along its normal, centre to centre (or centre to the touching point on a wall), coloured by solver group; leftovers dashed |
+
+## Live proof on the page
+
+The frame carries charts (shared/demo.h, version 2) that show the physics working while it runs. Every
+point is sampled once per engine step, never from the wall clock.
+
+| Chart (`info`) | Scenes | Series | Why it proves something |
+|---|---|---|---|
+| 0 Energy, kJ against time | Funnel and pegs, Big pile | Kinetic (with spin) + potential, `pe_energy()` | Only friction and bounces act there, and both take energy away, so the line only falls. A jump up is the visitor's hand, Explode or Drop circles adding energy. Not drawn in Ropes (spring energy is not counted), Attraction (the attractor's pull is not counted: angular momentum about it falls 15% in 60 s, so no chart claims it) or Belts (motors feed energy in) |
+| 1 Momentum, % of start | Momentum test | \|Σ m·v\| over its starting value; reference: 100% | Contacts push in equal and opposite pairs, so with gravity off the total cannot change. Recorded until the first circle touches the box, an outside push. The axis is fixed at 0 to 120%, since a fitted axis would stretch float rounding into a wiggle |
+| 2 Kinetic energy, J | Momentum test | Σ ½mv² + ½Iω² | Falls at every collision while momentum stays flat: collisions keep momentum and lose energy |
+
+`test.c` runs the Momentum test scene through the interface and requires the same 0.1% after 150 steps as
+the momentum check (it gives the identical number, being the identical setup), and checks that every chart
+is filled and finite.
+
+**Equations** (with the metric shown live): v ← v + g·h, x ← x + v·h with h = 1/240 s (Steps);
+p = Σ mᵢvᵢ stays put while nothing outside pushes (Momentum change); E = Σ ½mv² + ½Iω² + mgy (Energy).
+
+**Metrics** (index, name, unit): 0 Circles, 1 Awake, 2 Contacts, 3 Physics (ms), 4 Steps (engine steps
+since `demo_init`), 5 to 8 Hash bits 0-15, 16-31, 32-47, 48-63 (unit `hash`), 9 Energy (kJ), 10 Momentum
+change (%, the Momentum test only, else 0).
+
+**The bit-for-bit badge.** Metrics 5 to 8 are `pe_hash()` in four 16-bit pieces, least significant first,
+each exact in a float. They follow the live state until Steps reaches 3,600, then hold the value taken
+right after step 3,600 (inside `demo_advance`, so a call that covers several steps cannot miss it). In the
+first scene with default parameters (large world, seed 1, untouched), that is exactly the state hash
+`test.c` records in `results/circles-<build>.json`: high 32 bits = piece 3 × 65536 + piece 2, low 32 bits
+= piece 1 × 65536 + piece 0. `test.c` checks this through `demo_advance` with 1.5 steps per call. Any
+touch, setting change or the small world gives another hash, so the page shows the badge only when they
+match.
+
+**Inside view: solver groups.** The solver colours contacts so that no two in a group share a moving
+circle; then eight contacts of a group are solved at once with SIMD, and groups run one after another.
+Show contacts draws each contact in its group's colour (MATERIAL palette, groups 0 to 15); contacts that
+fit no group, solved one at a time, are dashed. On a step where circles fall asleep the engine compacts
+its contact list after colouring, so for that frame a few lines may show another group's colour.
+
+**Autoplay** (Funnel and pegs, Hand): grabs a circle from the falling block and throws it, then one from
+the floor, in a 6 s loop.
 
 ## Results
 
@@ -127,6 +170,9 @@ values live only in those files.
 | A different seed builds a different scene | Different hashes | | Proves the seed reaches the scenes |
 | Frame holds exactly the live circles after erasing | Layer count = live circles | 0 | IF-3, after erasing has left holes in the engine's slots |
 | State hash after 3,600 steps (high 32 bits), (low 32 bits) | The same run again | 0 | SPEC 12.3, below |
+| Hash metrics through the interface equal the recorded state hash | The hash above | 0 | What the page's badge compares (Live proof, above) |
+| Momentum test scene, through the interface: momentum change after 150 steps | No change | 0.1% | The momentum check's setup and limit, run as the page runs it |
+| Live charts and the inside view are filled and finite | 0 problems | 0 | Every chart point finite, the expected charts present, contact lines only when the toggle is on |
 
 **The headline.** The worst overlap is measured from positions alone (every pair of circles and every
 circle against the box), so it also counts pairs the solver might have missed. The pile is the engine's

@@ -12,6 +12,8 @@
  *   2. Still tank: hydrostatic pressure, compression, residual motion, level.
  *   3. Dam break: peak compression, plus the engine's soundness checks.
  *   4. Sleep (WAT-8): still water falls asleep and frames are marked unchanged.
+ *   5. The live charts: the Martin & Moyce scene, run at 60 Hz as the page runs
+ *      it, shows check 1's own mean error, and every chart is filled and finite.
  *
  * Tolerances are the engine's at every level unless the README (Accuracy at each
  * level) gives a reason. None is loosened to make a level pass. */
@@ -63,19 +65,17 @@ static void info(const char *name, double measured, const char *unit)
  * a = 2.25 in, height = 2 x width. The paper could not time the release, so it
  * sets T = 1.19 at Z = 1.44 for every run; the simulation clock is shifted to
  * match that same point, and the check's name says so (WAT-10). */
-static void check_dam_front(void)
+static double check_dam_front(void)
 {
-    static const double T[] = { 1.19, 1.43, 1.63, 1.83, 1.98, 2.20, 2.32, 2.51,
-                                2.65, 2.83, 2.97, 3.11, 3.33, 4.02, 4.44 };
-    static const double Z[] = { 1.44, 1.67, 1.89, 2.11, 2.33, 2.56, 2.78, 3.00,
-                                3.22, 3.44, 3.67, 3.89, 4.11, 5.00, 5.89 };
-    enum { N = sizeof T / sizeof *T, STEPS = 6000 * STEPS_PER_FRAME / 64 }; /* 1.5625 s */
+    /* The table lives in demo.c, which draws it as the chart's reference. */
+    const double *T = water_mm_t, *Z = water_mm_z;
+    enum { N = WATER_MM_POINTS, STEPS = 6000 * STEPS_PER_FRAME / 64 }; /* 1.5625 s */
     static double z[STEPS];
 
     puts("dam front vs Martin & Moyce (1952)");
     demo_set_param(WATER_P_LOOK, WATER_LOOK_DOTS);
     demo_init(1, WATER_EMPTY);
-    if (!water_load_engine_scene(SCENE_COLUMN)) { failed_setup = 1; return; }
+    if (!water_load_engine_scene(SCENE_COLUMN)) { failed_setup = 1; return NAN; }
     Fluid *f = water_fluid();
     f->can_sleep = false;
     const int n = f->nf;
@@ -108,7 +108,7 @@ static void check_dam_front(void)
     if (zero < 0) {
         results_check("Dam front vs Martin & Moyce (1952): mean error, time aligned at Z = 1.44",
                       NAN, 0.0, NAN, 10.0, "%", 0, 1);
-        return;
+        return NAN;
     }
     const double shift = 1.19 - (zero + 1) * per_step;
     double sum = 0.0, worst = 0.0, raw = 0.0;
@@ -128,6 +128,7 @@ static void check_dam_front(void)
                   mean, 0.0, mean, 10.0, "%", mean < 10.0, 1);
     info("Dam front: worst error, time aligned (information)", 100.0 * worst, "%");
     info("Dam front: mean error without the time alignment (information)", bad ? NAN : 100.0 * raw / N, "%");
+    return mean;
 }
 
 /* 2. A 1.2 m pool left alone. Long enough to expose slow drift in density or
@@ -260,16 +261,96 @@ static void check_sleep(void)
                   awake && redrawn ? 0.0 : 1.0, 0.0, "", awake && redrawn, 0);
 }
 
+/* 5. Every chart with index `info` in the frame: its measured series holds at
+ * least `min_points`, every point of every series is finite. Returns the
+ * chart, or NULL (and adds to *problems) if it is missing or bad. */
+static const DemoChart *chart_in(const DemoFrame *fr, int info, int min_points, int *problems)
+{
+    const DemoChart *found = NULL;
+    for (int c = 0; c < fr->chart_count; c++)
+        if (fr->charts[c].info == info) found = &fr->charts[c];
+    if (!found || found->kind != DEMO_CHART_LINE || found->series_count < 1 ||
+        found->series[0].count < min_points) {
+        printf("  chart %d: %s\n", info, found ? "too few points" : "missing");
+        (*problems)++;
+        return NULL;
+    }
+    for (int s = 0; s < found->series_count; s++)
+        for (int k = 0; k < 2 * found->series[s].count; k++)
+            if (!isfinite(found->series[s].data[k])) {
+                printf("  chart %d series %d: point %d is not finite\n", info, s, k / 2);
+                (*problems)++;
+                return NULL;
+            }
+    return found;
+}
+
+static void check_charts(double headline)
+{
+    puts("live charts");
+    int problems = 0;
+
+    /* The Martin & Moyce scene as the page runs it: 1/60 s per call, sleep on. */
+    demo_init(1, WATER_COLUMN);
+    frames(100);                      /* 1.67 s: past the 1.5625 s the front is recorded for */
+    const DemoFrame *fr = demo_frame();
+    const DemoChart *front = chart_in(fr, WATER_C_FRONT, 300, &problems);
+    if (front && (front->series_count != 2 || front->series[1].count != WATER_MM_POINTS)) problems++;
+    chart_in(fr, WATER_C_ENERGY, 50, &problems);
+    chart_in(fr, WATER_C_COMPRESSION, 50, &problems);
+    const double live = fr->metrics[WATER_M_FRONT_ERROR];
+    printf("  front error on the page %.4f%%, headline %.4f%%\n", live, headline);
+    /* The same steps in the same order: only the float the metric travels in differs. */
+    results_check("Live chart: the Martin & Moyce scene shows the headline's mean error", live, headline,
+                  fabs(live - headline), 0.01, "%", fabs(live - headline) <= 0.01, 0);
+
+    /* The dam break the page opens with, and a touch, after which the energy
+     * chart starts again from 100%. */
+    demo_init(1, WATER_DAM);
+    frames(120);
+    fr = demo_frame();
+    if (fr->chart_count != 2) problems++;
+    chart_in(fr, WATER_C_ENERGY, 100, &problems);
+    chart_in(fr, WATER_C_COMPRESSION, 100, &problems);
+    demo_set_param(WATER_P_TOOL, WATER_T_PUSH);
+    demo_pointer(0, 2.0f, 0.5f, DEMO_BUTTON_PRIMARY);
+    frames(10);
+    demo_pointer(0, 2.0f, 0.5f, DEMO_BUTTON_NONE);
+    frames(2);
+    fr = demo_frame();
+    const DemoChart *e = chart_in(fr, WATER_C_ENERGY, 1, &problems);
+    if (e && !(e->series[0].count <= 4 && fabsf(e->series[0].data[1] - 100.0f) < 1e-3f)) {
+        printf("  energy chart did not start again after the touch\n");
+        problems++;
+    }
+
+    /* The inside view follows the pointer: hover (no button) near the floor, away
+     * from the hole the push has just made, and the grid layer and the block's
+     * particles appear. */
+    demo_pointer(0, 6.0f, 0.25f, DEMO_BUTTON_NONE);
+    demo_set_param(WATER_P_GRID, 1.0f);
+    fr = demo_frame();
+    const int lines = fr->layers[fr->layer_count - 2].count, dots = fr->layers[fr->layer_count - 1].count;
+    demo_set_param(WATER_P_GRID, 0.0f);
+    if (lines < 4 || dots < 1) {
+        printf("  inside view: %d lines, %d particles\n", lines, dots);
+        problems++;
+    }
+    results_check("Live charts and the inside view are filled and finite", problems, 0.0, problems, 0.0,
+                  "problems", problems == 0, 0);
+}
+
 int main(void)
 {
     printf("water, %s level: spacing %.4f m, %d steps per 1/60 s, state %.2f MB\n", FLUID_LEVEL_NAME,
            (double)DX, STEPS_PER_FRAME, (double)sizeof(Fluid) / 1e6);
     if (demo_abi() != DEMO_ABI) return 2;
     results_begin("water");
-    check_dam_front();
+    const double headline = check_dam_front();
     check_still();
     check_dam_break();
     check_sleep();
+    check_charts(headline);
     if (failed_setup) results_check("Test setup: every scene loaded", 0.0, 1.0, 1.0, 0.0, "", 0, 0);
     return results_end();
 }

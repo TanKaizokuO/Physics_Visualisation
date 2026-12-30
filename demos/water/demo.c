@@ -55,6 +55,46 @@ static float body_fill_buf[MAX_BODIES * BALL_SEGS * DEMO_TRI_FLOATS];
 static float body_dot_buf[MAX_BODY_P * DEMO_POINT_FLOATS];
 static float ring_buf[RING_SEGS * DEMO_LINE_FLOATS];
 
+/* ---- Proof charts: static storage, filled per engine step (never from the
+ * wall clock), so the same scene gives the same charts --------------------- */
+
+const double water_mm_t[WATER_MM_POINTS] = { 1.19, 1.43, 1.63, 1.83, 1.98, 2.20, 2.32, 2.51,
+                                             2.65, 2.83, 2.97, 3.11, 3.33, 4.02, 4.44 };
+const double water_mm_z[WATER_MM_POINTS] = { 1.44, 1.67, 1.89, 2.11, 2.33, 2.56, 2.78, 3.00,
+                                             3.22, 3.44, 3.67, 3.89, 4.11, 5.00, 5.89 };
+#define MM_ALIGN_T 1.19
+#define MM_ALIGN_Z 1.44
+
+/* The dam front, one value per engine step for 1.5625 s, exactly as test.c
+ * records it for the headline check; the chart shows every FRONT_STRIDE-th. */
+#define FRONT_STEPS  (6000 * STEPS_PER_FRAME / 64)
+#define FRONT_STRIDE (STEPS_PER_FRAME / 4)
+#define FRONT_POINTS (FRONT_STEPS / FRONT_STRIDE + 1)
+static double front_z[FRONT_STEPS];
+static float  front_xy[2 * FRONT_POINTS];
+static float  mm_xy[2 * WATER_MM_POINTS];
+
+/* Energy and mean compression, sampled twice per 1/60 s of simulated time and
+ * thinned so each chart keeps the whole run since its start. */
+#define SAMPLE_STRIDE (STEPS_PER_FRAME / 2)
+#define TRACE_CAP     1024
+static float energy_hist[2 * TRACE_CAP];
+static float comp_hist[2 * TRACE_CAP];
+static DemoKitTrace energy_trace = { energy_hist, TRACE_CAP, 0, DEMO_KIT_TRACE_THIN, 1, 0 };
+static DemoKitTrace comp_trace = { comp_hist, TRACE_CAP, 0, DEMO_KIT_TRACE_THIN, 1, 0 };
+static float energy_ref[4], comp_ref[4];
+
+/* Inside view: the engine's grid lines over the tank, the 3 x 3 block of cells
+ * the neighbour search scans around the pointer, the kernel circle, and the
+ * particles in that block. */
+/* CELL is 3.12 particle spacings, so the tank holds about TANK_NX / 3.12 +
+ * TANK_NY / 3.12 grid lines; this bound is an integer constant (GRID_NX is
+ * computed in floats) with room to spare, and the 3 x 3 block adds 8. */
+#define GRID_LINES ((TANK_NX + TANK_NY) / 2 + 16)
+#define BLOCK_DOTS 1024
+static float grid_buf[(GRID_LINES + RING_SEGS) * DEMO_LINE_FLOATS];
+static float block_buf[BLOCK_DOTS * DEMO_POINT_FLOATS];
+
 static struct {
     int              ready;        /* demo_init has run: sim is valid              */
     DemoStepper      clock;
@@ -67,6 +107,23 @@ static struct {
     uint64_t         frame_steps;  /* engine steps at the last frame               */
     float            physics_ms;   /* smoothed cost of one 60 Hz frame of physics  */
     DemoFrame        frame;
+
+    /* Proof charts. */
+    int              column;       /* the Martin & Moyce column is loaded: record its front */
+    int              front_count;  /* steps recorded in front_z                     */
+    int              front_zero;   /* first step with Z >= 1.44, or -1              */
+    double           front_a;      /* column width                                  */
+    double           front_per_step; /* dimensionless time per engine step         */
+    int              mm_done;      /* points compared so far (in order of T)        */
+    int              mm_bad;       /* a point fell outside the record               */
+    double           mm_sum;       /* sum of |z/Z - 1| over those points            */
+    uint64_t         chart_steps;  /* engine steps since the load                   */
+    int              energy_stale; /* the baseline must be taken again              */
+    int              touching;     /* a tool is acting: energy is being added       */
+    double           energy0;      /* kinetic + potential at the baseline           */
+    double           energy_t0;    /* simulated time of the baseline                */
+    float            energy_pct;   /* latest sample, % of the baseline              */
+    float            mean_comp;    /* latest sample, %                              */
 } g;
 
 /* min, max, value, default, restart, integer. Defaults match demo_info below. */
@@ -77,6 +134,7 @@ static DemoParam params[WATER_PARAMS] = {
     [WATER_P_VISCOSITY] = { 0.01f, 0.5f, ALPHA0, ALPHA0, 0, 0 },
     [WATER_P_SLOW]      = { 0.0f, 1.0f, 0.0f, 0.0f, 0, 1 },
     [WATER_P_LOOK]      = { 0.0f, 1.0f, WATER_LOOK_WATER, WATER_LOOK_WATER, 0, 1 },
+    [WATER_P_GRID]      = { 0.0f, 1.0f, 0.0f, 0.0f, 0, 1 },
 };
 
 /* ---- demo_info ------------------------------------------------------------- */
@@ -108,7 +166,8 @@ static const char info_json[] =
         "{\"id\":0,\"name\":\"Dam break\"},"
         "{\"id\":1,\"name\":\"Falling drop\"},"
         "{\"id\":2,\"name\":\"Empty tank\"},"
-        "{\"id\":3,\"name\":\"Floating objects\"}],"
+        "{\"id\":3,\"name\":\"Floating objects\"},"
+        "{\"id\":4,\"name\":\"Martin & Moyce test\"}],"
     "\"params\":["
         "{\"id\":0,\"name\":\"Tool\",\"kind\":\"choice\",\"options\":[\"Push\",\"Pour\",\"Stir\","
             "\"Draw wall\",\"Erase wall\",\"Grab\",\"Box\",\"Ball\"],\"default\":0},"
@@ -119,7 +178,8 @@ static const char info_json[] =
         "{\"id\":3,\"name\":\"Viscosity\",\"kind\":\"range\",\"unit\":\"\",\"min\":0.01,\"max\":0.5,"
             "\"step\":0.01,\"default\":0.03,\"restart\":false},"
         "{\"id\":4,\"name\":\"Slow motion\",\"kind\":\"toggle\",\"default\":0},"
-        "{\"id\":5,\"name\":\"Look\",\"kind\":\"choice\",\"options\":[\"Water\",\"Dots\"],\"default\":0}],"
+        "{\"id\":5,\"name\":\"Look\",\"kind\":\"choice\",\"options\":[\"Water\",\"Dots\"],\"default\":0},"
+        "{\"id\":6,\"name\":\"Neighbour grid\",\"kind\":\"toggle\",\"default\":0,\"overlay\":true}],"
     "\"tool_param\":0,"
     "\"tools\":["
         "{\"id\":0,\"name\":\"Push\",\"hint\":\"Drag through the water to push it aside\"},"
@@ -134,7 +194,36 @@ static const char info_json[] =
     "\"metrics\":["
         "{\"name\":\"Particles\",\"unit\":\"\"},"
         "{\"name\":\"Physics\",\"unit\":\"ms\"},"
-        "{\"name\":\"Compression\",\"unit\":\"%\"}]"
+        "{\"name\":\"Compression\",\"unit\":\"%\"},"
+        "{\"name\":\"Front error\",\"unit\":\"%\"},"
+        "{\"name\":\"Energy\",\"unit\":\"%\"},"
+        "{\"name\":\"Mean compression\",\"unit\":\"%\"}],"
+    /* Charts, in WATER_C_* order. Series 0 is measured, series 1 the reference. */
+    "\"charts\":["
+        "{\"title\":\"Dam front vs Martin & Moyce (1952)\",\"x\":\"T = t\\u00b7\\u221a(2g/a)\","
+            "\"y\":\"Z = front \\u00f7 a\",\"series\":[\"Simulated\",\"Martin & Moyce\"]},"
+        "{\"title\":\"Energy since the last touch\",\"x\":\"Time (s)\",\"y\":\"% of start\","
+            "\"series\":[\"Kinetic + potential\",\"Start\"]},"
+        "{\"title\":\"Mean compression\",\"x\":\"Time (s)\",\"y\":\"%\","
+            "\"series\":[\"Mean\",\"Limit in the tests\"]}],"
+    /* p = rho0 c0^2 / 7 ((rho/rho0)^7 - 1); Z = x/a, T = t sqrt(2g/a); E = sum 1/2 m v^2 + m g y */
+    "\"equations\":["
+        "{\"text\":\"p = \\u03c1\\u2080c\\u2080\\u00b2/7 \\u00b7 ((\\u03c1/\\u03c1\\u2080)\\u2077 \\u2212 1),"
+            "  c\\u2080 = 70 m/s\",\"metrics\":[2,5]},"
+        "{\"text\":\"Z = x_front \\u00f7 a,  T = t\\u00b7\\u221a(2g/a)\",\"metrics\":[3]},"
+        "{\"text\":\"E = \\u03a3 \\u00bdmv\\u00b2 + mgy, never above its start\",\"metrics\":[4]}],"
+    /* The first scene with Push: sweep through the collapsing column, then back. */
+    "\"autoplay\":{\"loop_s\":7,\"keys\":["
+        "{\"t\":0,\"x\":5.5,\"y\":3.2,\"b\":0},"
+        "{\"t\":1.2,\"x\":2.0,\"y\":1.6,\"b\":0},"
+        "{\"t\":1.3,\"x\":2.0,\"y\":1.6,\"b\":1},"
+        "{\"t\":2.6,\"x\":6.5,\"y\":0.6,\"b\":1},"
+        "{\"t\":2.8,\"x\":6.5,\"y\":0.6,\"b\":0},"
+        "{\"t\":3.6,\"x\":7.2,\"y\":1.8,\"b\":0},"
+        "{\"t\":3.7,\"x\":7.2,\"y\":1.0,\"b\":1},"
+        "{\"t\":5.0,\"x\":1.5,\"y\":0.5,\"b\":1},"
+        "{\"t\":5.2,\"x\":1.5,\"y\":0.5,\"b\":0},"
+        "{\"t\":6.2,\"x\":4.0,\"y\":3.2,\"b\":0}]}"
     "}";
 
 int demo_abi(void) { return DEMO_ABI; }
@@ -154,6 +243,104 @@ static void apply_gravity(void)
 
 static void end_stroke(void) { g.stroke = 0; }
 
+/* ---- Proof charts ------------------------------------------------------------ */
+
+/* Kinetic plus potential energy and the mean compression, every SAMPLE_STRIDE
+ * steps. The energy chart starts again after every touch, tilt or clear, which
+ * add or take energy; with floating objects it is not drawn, because objects
+ * trade energy with the water and fluid_stats counts the water alone. */
+static void sample_charts(void)
+{
+    if (sim.nf == 0) {
+        g.energy_stale = 1;
+        g.energy_pct = 0.0f;
+        return;
+    }
+    const Stats st = fluid_stats(&sim);
+    const double t = (double)g.chart_steps * (double)DT;
+    g.mean_comp = 100.0f * st.mean_s;
+    demo_kit_trace_push(&comp_trace, (float)t, g.mean_comp);
+    const double e = st.kinetic + st.potential;
+    if (sim.nbody > 0 || g.touching) {
+        g.energy_stale = 1;
+        g.energy_pct = 0.0f;
+        return;
+    }
+    if (g.energy_stale) {
+        demo_kit_trace_reset(&energy_trace);
+        g.energy0 = e;
+        g.energy_t0 = t;
+        g.energy_stale = 0;
+    }
+    if (!(g.energy0 > 0.0)) return; /* a tilted tank can put the zero of height above the water */
+    g.energy_pct = (float)(100.0 * e / g.energy0);
+    demo_kit_trace_push(&energy_trace, (float)(t - g.energy_t0), g.energy_pct);
+}
+
+/* The dam front after each engine step of the column scene, computed as
+ * test.c computes it: Z = (largest x + DX/2) / a. */
+static void record_front(void)
+{
+    if (!g.column || g.front_count >= FRONT_STEPS) return;
+    float front = 0.0f;
+    for (int i = 0; i < sim.nf; i++)
+        if (sim.x[i] > front) front = sim.x[i];
+    const double z = (double)(front + DX / 2) / g.front_a;
+    const int k = g.front_count++;
+    front_z[k] = z;
+    if (g.front_zero < 0 && z >= MM_ALIGN_Z) g.front_zero = k;
+}
+
+/* Time shift that puts the first step with Z >= 1.44 at T = 1.19, as the paper
+ * does for its own runs; 0 until the front gets there. */
+static double front_shift(void)
+{
+    return g.front_zero >= 0 ? MM_ALIGN_T - (double)(g.front_zero + 1) * g.front_per_step : 0.0;
+}
+
+/* Compares each of the paper's points once the simulation has passed its time,
+ * with the same step index test.c uses, so once all 15 are in, the mean error
+ * is the headline check's number. */
+static void compare_front(void)
+{
+    if (!g.column || g.front_zero < 0) return;
+    const double shift = front_shift();
+    while (g.mm_done < WATER_MM_POINTS) {
+        const int k = g.mm_done;
+        const int at = (int)((water_mm_t[k] - shift) / g.front_per_step) - 1;
+        if (at >= g.front_count && g.front_count < FRONT_STEPS) break; /* not reached yet */
+        if (at < 0 || at >= g.front_count) g.mm_bad++;
+        else g.mm_sum += fabs(front_z[at] / water_mm_z[k] - 1.0);
+        g.mm_done++;
+    }
+}
+
+static float front_error(void)
+{
+    const int good = g.mm_done - g.mm_bad;
+    return good > 0 ? (float)(100.0 * g.mm_sum / good) : 0.0f;
+}
+
+static void reset_charts(void)
+{
+    g.front_count = 0;
+    g.front_zero = -1;
+    g.mm_done = 0;
+    g.mm_bad = 0;
+    g.mm_sum = 0.0;
+    /* The column's width, which the scene rounds to whole particles (test.c). */
+    g.front_a = (double)((float)lroundf(1.2f / DX) * DX);
+    g.front_per_step = (double)DT * sqrt(2.0 * GRAVITY / g.front_a);
+    g.chart_steps = 0;
+    g.touching = 0;
+    g.energy_stale = 1;
+    g.energy_pct = 0.0f;
+    g.mean_comp = 0.0f;
+    demo_kit_trace_reset(&energy_trace);
+    demo_kit_trace_reset(&comp_trace);
+    sample_charts(); /* the first point, at t = 0 */
+}
+
 /* What every load shares, demo scene or engine test scene. */
 static void restart(void)
 {
@@ -168,12 +355,17 @@ static void restart(void)
     g.frame_asleep = 0;
     g.frame_steps = sim.steps;
     g.physics_ms = 0.0f;
+    reset_charts();
 }
 
 static void first_use(void)
 {
     if (g.ready) return;
     fluid_init(&sim);                 /* the one-time setup of the static state */
+    for (int k = 0; k < WATER_MM_POINTS; k++) {
+        mm_xy[2 * k] = (float)water_mm_t[k];
+        mm_xy[2 * k + 1] = (float)water_mm_z[k];
+    }
     g.ready = 1;
 }
 
@@ -182,10 +374,12 @@ int demo_init(uint32_t seed, int scene)
     (void)seed; /* every scene sits on the particle lattice: nothing is random */
     if (scene < 0 || scene >= WATER_SCENES) return 0;
     first_use();
+    g.column = scene == WATER_COLUMN;
     switch (scene) {
-    case WATER_DAM:   scene_load(&sim, SCENE_DAM); break;
-    case WATER_DROP:  scene_load(&sim, SCENE_DROP); break;
-    case WATER_FLOAT: scene_load(&sim, SCENE_FLOAT); break;
+    case WATER_DAM:    scene_load(&sim, SCENE_DAM); break;
+    case WATER_DROP:   scene_load(&sim, SCENE_DROP); break;
+    case WATER_FLOAT:  scene_load(&sim, SCENE_FLOAT); break;
+    case WATER_COLUMN: scene_load(&sim, SCENE_COLUMN); break;
     default:
         /* The empty tank, walls only. There is nothing to push, so it selects
          * Pour: a first touch fills the tank, and the tool hint says so (the page
@@ -203,6 +397,7 @@ Fluid *water_fluid(void) { return g.ready ? &sim : NULL; }
 int water_load_engine_scene(int scene)
 {
     if (!g.ready || scene < 0 || scene >= SCENE_COUNT) return 0;
+    g.column = scene == SCENE_COLUMN;
     scene_load(&sim, (Scene)scene);
     restart();
     return 1;
@@ -214,7 +409,10 @@ void demo_set_param(int id, float value)
     g.redraw = 1;
     if (!g.ready) return;             /* kept, and applied by demo_init */
     switch (id) {
-    case WATER_P_TILT:      apply_gravity(); break;
+    case WATER_P_TILT:
+        apply_gravity();
+        g.energy_stale = 1;           /* the potential energy is measured along gravity */
+        break;
     case WATER_P_VISCOSITY: sim.alpha = param(WATER_P_VISCOSITY); break;
     case WATER_P_TOOL:
         end_stroke();
@@ -231,6 +429,7 @@ void demo_action(int id)
     if (!g.ready || id != WATER_A_CLEAR) return;
     fluid_clear(&sim);                /* water, drawn walls and objects; the tank stays */
     end_stroke();
+    g.energy_stale = 1;
     g.redraw = 1;
 }
 
@@ -312,6 +511,11 @@ static void use_tools(int time_passes)
     const float x = p->down ? p->x : p->press_x;
     const float y = p->down ? p->y : p->press_y;
 
+    /* Any tool held adds or removes energy (or water): the energy chart starts
+     * again once it is let go. */
+    g.touching = held;
+    if (held) g.energy_stale = 1;
+
     sim.tool = TOOL_NONE;
     sim.tool_x = x;
     sim.tool_y = y;
@@ -368,6 +572,10 @@ static void step_once(void *ctx)
 {
     (void)ctx;
     fluid_step(&sim);
+    g.chart_steps++;
+    record_front();
+    /* Asleep, nothing moves: no new points (and the frame is marked unchanged). */
+    if (g.chart_steps % SAMPLE_STRIDE == 0 && !sim.asleep) sample_charts();
 }
 
 /* With slow motion on this returns the real seconds covered (simulated time
@@ -382,6 +590,7 @@ float demo_advance(float seconds, float budget_ms)
     if (seconds > (float)DEMO_KIT_MAX_FRAME) seconds = (float)DEMO_KIT_MAX_FRAME;
     float done = demo_kit_advance(&g.clock, seconds * scale, budget_ms, step_once, NULL);
     demo_kit_pointer_consume(&g.ptr);
+    compare_front();
     if (g.clock.last_steps > 0) {
         /* Per 60 Hz frame of simulated time, so the number compares across screens
          * and with the engine's own benchmarks. */
@@ -545,6 +754,100 @@ static int pack_cursor(void)
     return n;
 }
 
+/* ---- Inside view: the neighbour grid -------------------------------------------
+ * The engine sorts particles into square cells of CELL = 2h + skin (grid.c), so
+ * a particle's neighbours all lie in the 3 x 3 block of cells around its own,
+ * and only those within the kernel radius 2h (REACH) push on it. This draws the
+ * grid over the tank, that block and that circle around the pointer (or a spot
+ * in the dam before any pointer), and marks the particles the search visits. */
+
+static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+static void grid_focus(float *x, float *y)
+{
+    *x = g.ptr.active ? clampf(g.ptr.x, 0.0f, TANK_W) : 2.0f;
+    *y = g.ptr.active ? clampf(g.ptr.y, 0.0f, TANK_H) : 1.0f;
+}
+
+/* Cell index along one axis, as cell_index() in engines/fluid/src/grid.c. */
+static int cell_of(float v, int cells)
+{
+    int c = (int)((v + GRID_PAD) / CELL) + 1;
+    return c < 1 ? 1 : c > cells - 2 ? cells - 2 : c;
+}
+
+/* Left (or bottom) edge of cell c: cell c covers [(c - 1) CELL - pad, c CELL - pad). */
+static float cell_edge(int c) { return (float)(c - 1) * CELL - GRID_PAD; }
+
+static int pack_grid_lines(void)
+{
+    const int cap = GRID_LINES + RING_SEGS;
+    float px, py;
+    grid_focus(&px, &py);
+    int n = 0;
+    for (int c = 1; c < GRID_NX && n < cap; c++) {
+        float x = cell_edge(c);
+        if (x > 0.0f && x < TANK_W) n = put_line(grid_buf, n, x, 0.0f, x, TANK_H, 0.006f, 0.5f, DEMO_STYLE_GHOST);
+    }
+    for (int c = 1; c < GRID_NY && n < cap; c++) {
+        float y = cell_edge(c);
+        if (y > 0.0f && y < TANK_H) n = put_line(grid_buf, n, 0.0f, y, TANK_W, y, 0.006f, 0.5f, DEMO_STYLE_GHOST);
+    }
+    const int cx = cell_of(px, GRID_NX), cy = cell_of(py, GRID_NY);
+    const float x0 = cell_edge(cx - 1), x1 = cell_edge(cx + 2), y0 = cell_edge(cy - 1), y1 = cell_edge(cy + 2);
+    for (int k = 0; k < 4 && n + 2 <= cap; k++) {
+        float x = cell_edge(cx - 1 + k), y = cell_edge(cy - 1 + k);
+        n = put_line(grid_buf, n, x, y0, x, y1, 0.012f, 0.9f, DEMO_STYLE_NORMAL);
+        n = put_line(grid_buf, n, x0, y, x1, y, 0.012f, 0.9f, DEMO_STYLE_NORMAL);
+    }
+    for (int k = 0; k < RING_SEGS && n < cap; k++) {
+        float a0 = 2.0f * PI_F * (float)k / RING_SEGS, a1 = 2.0f * PI_F * (float)(k + 1) / RING_SEGS;
+        n = put_line(grid_buf, n, px + REACH * cosf(a0), py + REACH * sinf(a0), px + REACH * cosf(a1),
+                     py + REACH * sinf(a1), 0.012f, 1.0f, DEMO_STYLE_NORMAL);
+    }
+    return n;
+}
+
+/* Particles in the scanned block: bright inside the kernel radius, dim outside. */
+static int pack_block_dots(void)
+{
+    float px, py;
+    grid_focus(&px, &py);
+    const int cx = cell_of(px, GRID_NX), cy = cell_of(py, GRID_NY);
+    const float x0 = cell_edge(cx - 1), x1 = cell_edge(cx + 2), y0 = cell_edge(cy - 1), y1 = cell_edge(cy + 2);
+    int n = 0;
+    for (int i = 0; i < sim.nf && n < BLOCK_DOTS; i++) {
+        float x = sim.x[i], y = sim.y[i];
+        if (x < x0 || x >= x1 || y < y0 || y >= y1) continue;
+        float dx = x - px, dy = y - py;
+        float v = dx * dx + dy * dy < REACH * REACH ? 0.92f : 0.45f;
+        n = put_point(block_buf, n, x, y, DOT_R, v, DEMO_STYLE_NORMAL);
+    }
+    return n;
+}
+
+/* A two-point flat line at `y` across the trace's time range. */
+static int flat_line(float *xy, const DemoKitTrace *t, float y)
+{
+    xy[0] = 0.0f;
+    xy[1] = y;
+    xy[2] = t->count > 0 ? t->xy[2 * (t->count - 1)] : 0.0f;
+    xy[3] = y;
+    return 2;
+}
+
+static int pack_front(void)
+{
+    const double shift = front_shift();
+    int n = 0;
+    for (int k = FRONT_STRIDE - 1; k < g.front_count && n < FRONT_POINTS; k += FRONT_STRIDE) {
+        front_xy[2 * n] = (float)((double)(k + 1) * g.front_per_step + shift);
+        front_xy[2 * n + 1] = (float)front_z[k];
+        n++;
+    }
+    return n;
+}
+
 static float max_compression(void)
 {
     float worst = 0.0f;
@@ -570,6 +873,7 @@ const DemoFrame *demo_frame(void)
     fr->metric_count = WATER_METRICS;
     fr->chart_count = 0;
     fr->sim_time = (float)g.clock.sim_time;
+    for (int k = 0; k < DEMO_MAX_CHARTS; k++) fr->charts[k].kind = 0;
     if (!g.ready) {
         fr->changed = 1;
         fr->layer_count = 0;
@@ -586,12 +890,36 @@ const DemoFrame *demo_frame(void)
     demo_kit_layer(&fr->layers[n++], DEMO_TRIANGLES, pack_body_fills(), body_fill_buf, DEMO_PAL_HEAT, 0);
     demo_kit_layer(&fr->layers[n++], DEMO_POINTS, pack_body_dots(), body_dot_buf, DEMO_PAL_HEAT, 0);
     demo_kit_layer(&fr->layers[n++], DEMO_LINES, pack_cursor(), ring_buf, DEMO_PAL_MONO, 0);
+    /* Inside view, always present (empty when off): grid lines, then the block's particles. */
+    const int grid = (int)param(WATER_P_GRID) != 0;
+    demo_kit_layer(&fr->layers[n++], DEMO_LINES, grid ? pack_grid_lines() : 0, grid_buf, DEMO_PAL_MONO, 0);
+    demo_kit_layer(&fr->layers[n++], DEMO_POINTS, grid ? pack_block_dots() : 0, block_buf, DEMO_PAL_HEAT, 0);
     fr->layer_count = n;
+
+    /* Proof charts. Series 0 measured, series 1 the reference; axes fit the data. */
+    if (g.column) {
+        DemoChart *c = demo_kit_chart(fr, WATER_C_FRONT, 0.0f, 0.0f, 0.0f, 0.0f);
+        demo_kit_chart_series(c, front_xy, pack_front());
+        demo_kit_chart_series(c, mm_xy, WATER_MM_POINTS);
+    }
+    if (energy_trace.count > 0 && sim.nbody == 0) {
+        DemoChart *c = demo_kit_chart(fr, WATER_C_ENERGY, 0.0f, 0.0f, 0.0f, 0.0f);
+        demo_kit_chart_series(c, energy_trace.xy, energy_trace.count);
+        demo_kit_chart_series(c, energy_ref, flat_line(energy_ref, &energy_trace, 100.0f));
+    }
+    if (comp_trace.count > 0) {
+        DemoChart *c = demo_kit_chart(fr, WATER_C_COMPRESSION, 0.0f, 0.0f, 0.0f, 0.0f);
+        demo_kit_chart_series(c, comp_trace.xy, comp_trace.count);
+        demo_kit_chart_series(c, comp_ref, flat_line(comp_ref, &comp_trace, 1.0f));
+    }
 
     for (int k = 0; k < DEMO_MAX_METRICS; k++) fr->metrics[k] = 0.0f;
     fr->metrics[WATER_M_PARTICLES] = (float)sim.nf;
     fr->metrics[WATER_M_PHYSICS] = g.physics_ms;
     fr->metrics[WATER_M_COMPRESSION] = 100.0f * max_compression();
+    fr->metrics[WATER_M_FRONT_ERROR] = front_error();
+    fr->metrics[WATER_M_ENERGY] = g.energy_pct;
+    fr->metrics[WATER_M_MEAN_COMPRESSION] = g.mean_comp;
 
     /* WAT-8: once the fluid sleeps and nothing touches it, the picture is the
      * same as last time. The frame on which it falls asleep is still drawn,

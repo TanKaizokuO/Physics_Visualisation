@@ -1,7 +1,7 @@
 {
   "demo": "water-low",
   "build": "wasm",
-  "commit": "fd686b8",
+  "commit": "9767ff1",
   "checks": [
     {"name": "Frame packs each fluid particle once (Dots look)", "measured": 450, "reference": 450, "error": 0, "tolerance": 0, "unit": "particles", "pass": true, "headline": false},
     {"name": "Dam front vs Martin & Moyce (1952): mean error, time aligned at Z = 1.44", "measured": 2.7387425647756007, "reference": 0, "error": 2.7387425647756007, "tolerance": 10, "unit": "%", "pass": true, "headline": true},
@@ -20,6 +20,8 @@
     {"name": "Dam break: neighbour lists never overflow", "measured": 0, "reference": 0, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false},
     {"name": "Sleep: the falling drop comes to rest and the physics stops", "measured": 35, "reference": 0, "error": 35, "tolerance": 120, "unit": "s", "pass": true, "headline": false},
     {"name": "Sleep: frames are marked unchanged while nothing touches the water", "measured": 0, "reference": 0, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false},
-    {"name": "Sleep: a touch wakes the water", "measured": 1, "reference": 1, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false}
+    {"name": "Sleep: a touch wakes the water", "measured": 1, "reference": 1, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false},
+    {"name": "Live chart: the Martin & Moyce scene shows the headline's mean error", "measured": 2.7387425899505615, "reference": 2.7387425647756007, "error": 2.5174960782692324e-08, "tolerance": 0.01, "unit": "%", "pass": true, "headline": false},
+    {"name": "Live charts and the inside view are filled and finite", "measured": 0, "reference": 0, "error": 0, "tolerance": 0, "unit": "problems", "pass": true, "headline": false}
   ]
 }

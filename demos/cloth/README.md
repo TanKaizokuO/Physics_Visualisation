@@ -1,7 +1,9 @@
 # Tearing cloth
 
-A hanging sheet to pull, cut and tear, with circles to throw at it (SPEC 10.3). Three scenes: a
-curtain hung from a rod, a flag on a pole in gusty wind, and a net that catches falling circles.
+A hanging sheet to pull, cut and tear, with circles to throw at it (SPEC 10.3). Four scenes: a
+curtain hung from a rod, a flag on a pole in gusty wind, a net that catches falling circles, and a
+chain that falls into a catenary. Live charts beside the canvas compare what the solver does with
+what statics says it must do.
 
 | File | What |
 |---|---|
@@ -88,7 +90,8 @@ whole. The diagonal that splits the cell alternates, so the fill has no directio
 It acts through the drag term above.
 
 **Drawing.** Positions are blended between the last two steps (TIME-4). Threads are coloured by
-`force / breaking force` (palette STRESS).
+`force / breaking force` (palette STRESS). The shear and bend links are normally not drawn; the
+"Show hidden links" toggle (under Inside view) draws them, see below.
 
 ## Scenes and controls
 
@@ -97,12 +100,86 @@ It acts through the drag term above.
 | Curtain | 40 × 25 nodes, the whole top row pinned to a rod |
 | Flag in wind | 28 × 16 nodes pinned along a pole; the scene sets the wind to 18 m/s |
 | Net | A 40 × 5 band between posts 8.5 m apart (its threads are 9.75 m long, so it sags); no bend links, no fill; three circles drop onto it |
+| Chain | The tests' catenary chain: 30 threads of 0.25 m (S = 7.5 m) between pins at (5, 7.5) and (11, 7.5), D = 6 m apart. It starts on the straight line between the pins, every thread slack, and falls into shape, sagging about 2 m. Threads only, no shear or bend links. Its threads never break, whatever the Strength (see below) |
 
 Tools: **Pull** grabs the nearest node within 0.6 m and drags it, no faster than 12 m/s; a pinned
 node stays pinned where it is let go. **Cut** breaks every link a swipe crosses. **Throw**: drag
 to aim, let go to launch a circle at 3 m/s per metre dragged (at most 20 m/s). Parameters:
-strength (2 to 60 N, default 20), wind (0 to 30 m/s), gravity (0 to 20 m/s²). Actions: Reset
-sheet (keeps the parameters), Drop circles.
+strength (2 to 60 N, default 20), wind (0 to 30 m/s), gravity (0 to 20 m/s²), and the Inside view
+toggle Show hidden links. Actions: Reset sheet (keeps the parameters), Drop circles.
+
+The falling chain jerks taut with about 27 N (the largest step-mean force in an unbreakable run
+with the demo's drag), more than the default 20 N, so it would snap every time it is loaded. Its
+threads are therefore unbreakable and the Strength slider does not act on them; the chain is there
+for the catenary, and the other three scenes are for tearing.
+
+## Live proof: charts, metrics, equations, inside view
+
+Each frame carries the charts its scene uses (demo_info `"charts"`). Every point comes from the
+current state or from a trace recorded once per fixed step on the simulated clock, so the same seed
+and scene give the same frames.
+
+| Chart | Scenes | Measured | Reference |
+|---|---|---|---|
+| **Tension down the middle column**: x thread number from the rod (1 to 24), y tension (N) | Curtain | The force `λ / h²` of each vertical thread of the middle column (column 20 of 0 to 39), refilled every frame; a torn thread shows 0 | The weight hanging below that thread: thread k holds the `25 − k` nodes below it, so `(25 − k) m g` with the live gravity, a straight line from 3.53 N to 0.147 N at 9.81 m/s² |
+| **Chain vs catenary**: x (m), y height (m) | Chain | The 31 nodes of the chain, pins included, at their drawn (blended) positions | The exact catenary `y = 7.5 − a (cosh(D/2a) − cosh((x − 8)/a))`, 61 samples, with `a` from `2a sinh(D/2a) = S` by the same bisection the tests use (`cloth_catenary_a` in `cloth.c`) |
+| **Highest thread load**: x time (s), y % of strength | Curtain, Flag, Net | Once per step, the largest `force / breaking force` over the threads, taken before breaking, so a thread that snaps shows by how much it overshot; the last 20 s | A line at 100%, where a thread breaks |
+
+**Why they prove something.** The force a thread reports, `λ / h²`, is the number that colours it
+and decides when it breaks. The first chart checks that number against plain statics: a hanging
+column at rest must hold up exactly what hangs below it, whatever the solver does inside. The second
+checks the shape the solver settles on against a curve solved independently of it. The third shows
+the breaking rule at work: a thread goes when its curve crosses 100%, not before.
+
+**How well they agree.** After the curtain settles, the top thread of the middle column reads
+3.466 N against 3.532 N (1.9% low) and the threads further down read 1 to 4% low. The rest of the
+load goes through the vertical bend links: each spans two threads, is stretched along with them
+(mostly by the small residual stretch of one pass per substep, see Known limits) and, at 100 N/m,
+carries up to 0.06 N in the top rows. The shear links carry under 0.006 N and the horizontal threads
+under 0.002 N, as they rest at their laid-out lengths. The reference is for the intact sheet at
+rest, so pulling or tearing the curtain makes the two lines part on purpose. The chain settles within
+0.09% of the span of the catenary (test check 8).
+
+**Metrics** added after the first four (whose order is unchanged):
+
+| Metric | Unit | Curtain | Chain | Flag, Net |
+|---|---|---|---|---|
+| Top tension | N | Force in the top thread of the middle column | The upward pull of the thread at the left pin (its force times the sine of its angle) | 0 |
+| Weight below | N | `24 m g`, the weight that thread holds | `14.5 m g`: by symmetry each pin holds up half of the 29 hanging nodes | 0 |
+| Catenary gap | % | 0 | Largest vertical gap between a hanging node and the catenary, over the span D, × 100 | 0 |
+
+In the Chain, the pin thread is not vertical, so its full tension (about 2.60 N) is more than the
+weight it holds; the vertical part is what balances that weight, and it does to five digits.
+**Peak load** now includes the overshoot of a thread that breaks in the step, so it can read above
+100% for one frame.
+
+**Equations** (demo_info `"equations"`, with the live metrics the page shows beside them):
+
+| Equation | Metrics |
+|---|---|
+| `T = λ ÷ h²   (h = 1/960 s)` | Top tension |
+| `T_top = n_below · m · g   (m = 0.015 kg)` | Top tension, Weight below |
+| `y = y₀ − a·(cosh(D/2a) − cosh((x − xₘ)/a))` | Catenary gap |
+
+**Inside view: Show hidden links** (parameter 4, a toggle marked `"overlay": true`) adds a layer of
+the links that are normally invisible: the shear links across every cell (solid) and the bend links
+along every second node (dashed). Each is coloured by the force it carries with palette DIVERGE:
+value `0.5 + 0.5 · sign(F) · √min(|F| / 1 N, 1)`. Dark (0.5) means no force, orange means
+tension, blue means compression, and full colour is 1 N or more. The square root lets a few
+hundredths of a newton show: on the hanging curtain the vertical bend links of the top eight rows
+glow faintly orange (0.04 to 0.06 N, the share of the weight described above) while the rest stay
+dark. Drag the hem sideways by 0.2 m and nearly every shear link in the sheet lights up; lift the
+hem and the bend links just above the hand turn blue as they push.
+
+**Autoplay** (demo_info `"autoplay"`, played by the page in the Curtain while the visitor is idle,
+tool Pull): a 10 s loop of 14 keys. The hand comes up from below, presses on the hem in the middle
+(8.125, 2.397) at 0.8 s, pulls it 0.31 m to the right along the arc its column swings on (eased
+over 2 s), holds for 0.4 s, lets go at 3.2 s, and moves away while the curtain swings. It is small on
+purpose: a 2D sheet cannot fold out of its plane, so a sideways pull shears the whole sheet (see
+Known limits), and a pull much past 0.4 m tears a thread at the default 20 N. The loop is long
+enough for the swing to die down before the next press; with a 6 s loop the hand grabs a swinging
+hem and a thread snaps. Played at 60 Hz for two loops, the highest thread load is 51% of the
+strength (test check 6); at 30, 50 and 144 Hz and over six loops it stayed under 53%.
 
 ## Tests
 
@@ -116,6 +193,10 @@ raised to 3 /s to settle faster (drag damps motion; it changes no static shape o
 | Tension at the top of a hanging chain | 20 nodes hanging from one pin, 15 s | Weight below: `20 m g` | 5% |
 | Load that breaks one link | 10-link chain, every link 5 N; the bottom node pulled down at +0.25 N/s | The set breaking force; the load is the pull plus the chain's weight at the step the first thread breaks, which must be the top one | 5% |
 | Longest thread in a hanging sheet | The Curtain scene through `demo.h`, 10 s at default strength | Each column's length from rod to hem against 24 × 0.25 m | 5% stretch |
+| Charts are filled and finite | The Curtain and the Chain through `demo.h`, 5 s each | The Curtain shows 2 charts and the Chain 1; every chart has measured points and every point and axis value is finite | 0 problems |
+| Autoplay does not tear the curtain | The `"autoplay"` keys read from `demo_info`, played through `demo_pointer` at 60 Hz for two loops as the page plays them (released at `loop_s`), default parameters | No thread breaks: the highest thread load stays below 100% of the strength | 100% |
+| Curtain: top thread vs weight below | The Curtain through `demo.h`, 10 s; the live Top tension and Weight below metrics | `24 m g` | 5% (as the chain tension check) |
+| Chain scene against the catenary | The Chain scene through `demo.h`, 30 s with the demo's drag (0.8 /s); the live Catenary gap metric | The catenary, as in the headline check | 1% of the span (as the headline check) |
 
 Why the catenary is a fair reference for a chain of point masses: with equal masses at the nodes,
 the slope of each segment of the settled chain equals the continuous catenary's slope at the
@@ -139,3 +220,9 @@ checks the force readout and the settling, not the solver's stiffness.
 - The breaking rule uses the force averaged over a 1/60 s step, so the strength reads as a
   steady load, not as an instantaneous peak.
 - Wind is a made-up field acting through drag; there is no aerodynamics.
+- A 2D sheet cannot fold out of its plane, so dragging it sideways shears the whole sheet. Each
+  shear link is soft (20 N/m), but all 1,872 of them together resist a sideways move of the hem
+  with about 30 N/m, which goes through the few threads next to the hand: a slow sideways pull of
+  0.2 m loads the thread beside the grabbed node with about 6 N on top of the weight it already
+  holds. A real curtain would fold towards you instead. Lifting the hem compresses the column
+  below the hand in the plane, where the bend links push back.

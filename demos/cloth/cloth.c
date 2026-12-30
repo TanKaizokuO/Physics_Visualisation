@@ -599,14 +599,34 @@ void cloth_step(Cloth *c, float dt)
         l->force = (float)(l->lambdaSum * toForce);
         if (l->kind != CLOTH_THREAD || l->breakForce <= 0.0f) continue;
         const float ratio = l->force / l->breakForce;
+        /* The peak is taken before breaking, so a thread that snaps in this
+         * step shows by how much it overshot its strength. */
+        if (ratio > peak) peak = ratio;
         if (ratio > 1.0f) {
             kill_link(c, k);
             broke = 1;
-        } else if (ratio > peak) {
-            peak = ratio;
         }
     }
     if (broke) apply_deps(c);
     c->peakRatio = peak;
     c->time += dt;
+}
+
+/* ---- Reference shape ---------------------------------------------------------------- */
+
+/* Pure mathematics, not part of the solver: the demo's Chain scene and test.c
+ * both compare the chain with this curve. The catenary through two pins at
+ * the same height, D apart, for a chain of length S > D is
+ * y = y_pin - a (cosh(D / 2a) - cosh((x - x_mid) / a)), where a solves
+ * 2 a sinh(D / 2a) = S. The left side falls from infinity to D as a grows, so
+ * bisection on a always finds the root. */
+double cloth_catenary_a(double D, double S)
+{
+    double lo = D / 400.0, hi = 1e6;
+    for (int i = 0; i < 300; i++) {
+        double mid = 0.5 * (lo + hi);
+        if (2.0 * mid * sinh(D / (2.0 * mid)) > S) lo = mid; /* too long: a must grow */
+        else hi = mid;
+    }
+    return 0.5 * (lo + hi);
 }

@@ -74,8 +74,10 @@ drawing or erasing walls, add at most a few milliseconds while the stroke lasts.
 
 ## Controls
 
-**Scenes:** Dam break (default), Falling drop, Empty tank, Floating objects. The empty tank has no
-water, so loading it selects Pour; the page reads parameters back after a scene loads.
+**Scenes:** Dam break (default), Falling drop, Empty tank, Floating objects, Martin & Moyce test. The
+empty tank has no water, so loading it selects Pour; the page reads parameters back after a scene loads.
+The Martin & Moyce test is the engine's column scene, the one the headline check measures (a column
+1.2 m wide and twice as tall, rounded to whole particles), with its live chart against the paper.
 
 **Tools** (parameter 0, the `tool_param`). Pointer 0 only (TCH-4); pouring and drawing run once per
 `demo_advance`, never once per event (IF-2).
@@ -101,6 +103,7 @@ With any of the first five tools, the secondary (right) button stirs, as in the 
 | 3 | Viscosity | 0.01 to 0.5 | 0.03 | See below |
 | 4 | Slow motion | toggle | off | A quarter of real time |
 | 5 | Look | Water, Dots | Water | Read by the page to choose its renderer |
+| 6 | Neighbour grid | toggle, `"overlay": true` | off | Inside view, below |
 
 **Viscosity** maps one to one onto the engine's artificial viscosity coefficient `alpha` (the native
 `-` / `=` keys change the same number within the same range). It is a numerical damping term, not
@@ -110,9 +113,51 @@ same setting makes coarser levels slightly more viscous.
 
 **Action:** Clear (removes water, drawn walls and objects; the tank stays).
 
-**Metrics:** Particles; Physics, the wall time of the physics for one 60 Hz frame's worth of steps
-(smoothed), comparable with the engine's benchmarks; Compression, the largest density error of any
-particle, in percent.
+**Metrics** (index, name, unit): 0 Particles; 1 Physics (ms), the wall time of the physics for one 60 Hz
+frame's worth of steps (smoothed), comparable with the engine's benchmarks; 2 Compression (%), the largest
+density error of any particle; 3 Front error (%), the Martin & Moyce test's mean error over the paper's
+points passed so far (0 in other scenes); 4 Energy (%), kinetic plus potential energy as a share of its
+value at the last touch (0 while it is not tracked); 5 Mean compression (%), over all particles.
+
+## Live proof on the page
+
+The frame carries charts (shared/demo.h, version 2). Points are taken per engine step, never from the
+wall clock, so the same scene always gives the same charts.
+
+| Chart (`info`) | Scenes | Series 0 (measured) | Series 1 (reference) |
+|---|---|---|---|
+| 0 Dam front vs Martin & Moyce (1952): Z = front ÷ a against T = t·√(2g/a) | Martin & Moyce test | The front, every quarter of a 1/60 s frame for 1.5625 s | The paper's 15 measured points (Table 2) |
+| 1 Energy since the last touch, % of start | Every scene without objects | Kinetic + potential energy | 100%, the start |
+| 2 Mean compression, % | Every scene with water | Mean density error | 1%, the limit in the tests |
+
+**Why these prove something.**
+
+- *Dam front.* It is the headline check, live. The front is recorded after every engine step exactly as
+  `test.c` records it (largest x plus half a spacing, over the column width a), and the clock is shifted
+  by the same rule: the first step at which Z reaches 1.44 is put at T = 1.19, as Martin & Moyce did for
+  their own runs, because the release could not be timed. Until the front gets there the curve is shown
+  unshifted. Each of the paper's points is compared at the same step index the test uses, so once all 15
+  are passed the Front error metric is the headline's mean error; `test.c` runs the scene at 60 Hz, as
+  the page does, and checks that it shows the headline's own number.
+- *Energy.* Pressure, viscosity and the walls can only turn kinetic energy into heat, never back, so the
+  line must stay at or below 100% while nothing is touched (the dam break test allows 1% above the start
+  for rounding; `results/` holds what each level measures). A touch, a tilt or Clear adds or removes energy, so the chart starts
+  again from 100% once the pointer is let go. With floating objects it is not drawn: objects trade energy
+  with the water and the sum counts the water alone.
+- *Mean compression.* Weakly compressible SPH is honest only while the water barely compresses: the
+  tests require the mean density error to stay under 1% (and single particles under 15%).
+
+**Equations** (with the metrics shown live): p = ρ₀c₀²/7 · ((ρ/ρ₀)⁷ − 1), c₀ = 70 m/s (Compression, Mean
+compression); Z = x_front ÷ a, T = t·√(2g/a) (Front error); E = Σ ½mv² + mgy, never above its start
+(Energy).
+
+**Inside view: Neighbour grid.** The engine sorts particles into square cells of 2h plus a skin (`CELL`,
+about 3.1 spacings), so every neighbour of a particle lies in the 3 × 3 block of cells around its own,
+and only those within the kernel radius 2h push on it. The overlay draws the grid over the tank (faint),
+that block and the kernel circle around the pointer (around a spot in the dam before any pointer), and
+marks the particles the search visits: bright inside the kernel, dim outside it.
+
+**Autoplay** (Dam break, Push): sweeps through the collapsing column, then back, in a 7 s loop.
 
 ## Time
 
@@ -141,6 +186,8 @@ The view is the tank, `(0, 0)` to `(8, 4.48)`. Layers, in drawing order:
 | Object fills | triangles | none | heat | Two triangles per box, a 20-triangle fan per ball; orange if it floats, dark red if it sinks; the grabbed one has the selected style |
 | Object particles | points | none | heat | The shells' particles as dots |
 | Brush | lines | none | mono | The brush outline, ghost style, while the pointer is down or a mouse hovers |
+| Grid | lines | none | mono | Inside view, empty when off: grid lines (ghost), the 3 × 3 block and the kernel circle |
+| Block | points | none | heat | Inside view, empty when off: particles in the block, bright inside the kernel radius |
 
 - In the **Water** look, water and solid points have the native blob radius, `2 DX`, and fluid
   particles within `2 DX` of a tank side are mirrored across it, as `engines/fluid/src/render.c` does,
@@ -179,6 +226,10 @@ through `water_load_engine_scene`; density is read from `water_fluid()`.
    volume, particles kept, no invalid numbers, no neighbour-list overflow.
 4. **Sleep:** the falling drop comes to rest within 120 s, frames are then marked unchanged, and a
    touch wakes it.
+5. **Live charts:** the Martin & Moyce test scene, run at 60 Hz as the page runs it, shows check 1's
+   mean error (within 0.01 percentage points, the float the metric travels in); every chart of it and of
+   the dam break is filled and finite; the energy chart starts again at 100% after a touch; the inside
+   view draws its lines and particles.
 
 ### Accuracy at each level
 

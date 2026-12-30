@@ -1,11 +1,15 @@
 {
   "demo": "cloth",
   "build": "wasm",
-  "commit": "fd686b8",
+  "commit": "9767ff1",
   "checks": [
     {"name": "Hanging chain vs catenary: sag (error = largest gap / span)", "measured": 1.9958984777330109, "reference": 1.9907813185486773, "error": 0.00085285986946814774, "tolerance": 0.01, "unit": "m", "pass": true, "headline": true},
     {"name": "Tension at the top of a hanging chain vs weight below it", "measured": 2.9429998397827148, "reference": 2.9430000601038309, "error": 7.4862763003175818e-08, "tolerance": 0.050000000000000003, "unit": "N", "pass": true, "headline": false},
     {"name": "Load that breaks a thread vs its breaking force", "measured": 5.0006669669263051, "reference": 5, "error": 0.00013339338526101584, "tolerance": 0.050000000000000003, "unit": "N", "pass": true, "headline": false},
-    {"name": "Longest thread in a hanging sheet: stretch", "measured": 0.00061492782857608397, "reference": 0, "error": 0.00061492782857608397, "tolerance": 0.050000000000000003, "unit": "of rest length", "pass": true, "headline": false}
+    {"name": "Longest thread in a hanging sheet: stretch", "measured": 0.00061492782857608397, "reference": 0, "error": 0.00061492782857608397, "tolerance": 0.050000000000000003, "unit": "of rest length", "pass": true, "headline": false},
+    {"name": "Charts after running Curtain and Chain: empty or non-finite", "measured": 0, "reference": 0, "error": 0, "tolerance": 0, "unit": "problems", "pass": true, "headline": false},
+    {"name": "Autoplay, two loops: highest thread load (no thread may break)", "measured": 51.470506191253662, "reference": 100, "error": 0.51470506191253662, "tolerance": 1, "unit": "of strength", "pass": true, "headline": false},
+    {"name": "Curtain: top thread of the middle column vs weight below", "measured": 3.4662809371948242, "reference": 3.5315999984741211, "error": 0.018495600098402686, "tolerance": 0.050000000000000003, "unit": "N", "pass": true, "headline": false},
+    {"name": "Chain scene vs catenary (largest gap / span)", "measured": 0.00085295312106609339, "reference": 0, "error": 0.00085295312106609339, "tolerance": 0.01, "unit": "of span", "pass": true, "headline": false}
   ]
 }

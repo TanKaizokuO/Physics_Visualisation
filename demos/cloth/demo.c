@@ -11,17 +11,27 @@
  *
  * Layers, in drawing order:
  *   0 fixtures  DEMO_LINES, palette MONO, style STATIC: curtain rod, flag pole,
- *               net posts
+ *               net posts, chain posts
  *   1 fill      DEMO_TRIANGLES, palette MONO: two triangles per cell, each
  *               shown while all three of its links are whole
  *   2 threads   DEMO_LINES, palette STRESS: value = force / breaking force
- *   3 nodes     DEMO_POINTS, palette MONO: pinned nodes STATIC, the held node
+ *   3 hidden    DEMO_LINES, palette DIVERGE: the shear (solid) and bend
+ *               (DASHED) links, coloured by the force they carry; empty unless
+ *               "Show hidden links" is on
+ *   4 nodes     DEMO_POINTS, palette MONO: pinned nodes STATIC, the held node
  *               SELECTED
- *   4 discs     DEMO_POINTS, palette MATERIAL: the circles
- *   5 ghost     DEMO_POINTS, palette MATERIAL, style GHOST: the circle being
+ *   5 discs     DEMO_POINTS, palette MATERIAL: the circles
+ *   6 ghost     DEMO_POINTS, palette MATERIAL, style GHOST: the circle being
  *               aimed with the Throw tool
- *   6 guide     DEMO_LINES, palette MONO: the throw's aim (DASHED) or the
+ *   7 guide     DEMO_LINES, palette MONO: the throw's aim (DASHED) or the
  *               last stroke of the Cut tool (GHOST)
+ *
+ * Charts (demo_info "charts"; each frame shows the ones its scene uses):
+ *   0 Curtain: the tension in each thread of the middle column against the
+ *     weight hanging below it
+ *   1 Chain: the chain's nodes against the exact catenary
+ *   2 every scene but the Chain: the most loaded thread, as a share of the
+ *     strength, recorded once per step (the chain's threads cannot break)
  */
 #include <math.h>
 #include <stdint.h>
@@ -46,6 +56,28 @@
 #define NET_SPAN 8.5f /* m between the net's posts; its threads are 9.75 m long */
 #define NET_DROP 1.0f /* m: the scene's circles start this far above the net    */
 #define FLAG_WIND 18.0f /* m/s, set by the flag scene                           */
+#define MID_COLUMN (SHEET_NX / 2) /* the curtain column the tension chart follows */
+
+/* The Chain scene is test.c's catenary check moved into the view: 30 threads
+ * of CLOTH_SPACING (S = 7.5 m) between pins D = 6 m apart, released from the
+ * straight line between them (so every thread starts slack). It sags about
+ * 2 m, to y = 5.5 m. The falling chain jerks taut with about 27 N, more than
+ * the default strength, so its threads never break. */
+#define CHAIN_LINKS 30
+#define CHAIN_XA    5.0f
+#define CHAIN_XB    11.0f
+#define CHAIN_Y     7.5f
+#define CHAIN_REF_POINTS 61 /* samples of the exact curve                     */
+
+#define LOAD_WINDOW 20.0f   /* s of thread load the load chart shows            */
+#define LOAD_CAP    1200    /* points: LOAD_WINDOW at one point per 1/60 s step */
+
+/* Hidden links: DIVERGE value 0.5 + 0.5 sign(F) sqrt(min(|F| / HIDDEN_FORCE, 1)),
+ * so 0.5 (dark) carries nothing, orange pulls, blue pushes, and the square
+ * root lets a few hundredths of a newton show. */
+#define HIDDEN_FORCE      1.0f  /* N: the force drawn at full colour           */
+#define SHEAR_DRAW_WIDTH  0.018f
+#define BEND_DRAW_WIDTH   0.022f
 
 #define PICK_RADIUS  0.6f  /* m: how close a press must be to grab a node       */
 #define THROW_GAIN   3.0f  /* 1/s: launch speed per metre dragged               */
@@ -62,14 +94,32 @@
 #define FIXTURE_VALUE 0.55f
 #define GHOST_VALUE   (9.0f / 15.0f)
 
-enum { SCENE_CURTAIN, SCENE_FLAG, SCENE_NET, SCENE_COUNT };
-enum { P_TOOL, P_STRENGTH, P_WIND, P_GRAVITY, P_COUNT };
+enum { SCENE_CURTAIN, SCENE_FLAG, SCENE_NET, SCENE_CHAIN, SCENE_COUNT };
+enum { P_TOOL, P_STRENGTH, P_WIND, P_GRAVITY, P_HIDDEN, P_COUNT };
 enum { TOOL_PULL, TOOL_CUT, TOOL_THROW };
 enum { A_RESET, A_DROP };
-enum { L_FIXTURES, L_FILL, L_THREADS, L_NODES, L_DISCS, L_GHOST, L_GUIDE, L_COUNT };
-enum { M_THREADS, M_TORN, M_PEAK, M_PHYSICS, M_COUNT };
+enum { L_FIXTURES, L_FILL, L_THREADS, L_HIDDEN, L_NODES, L_DISCS, L_GHOST, L_GUIDE, L_COUNT };
+enum { M_THREADS, M_TORN, M_PEAK, M_PHYSICS, M_TOP, M_WEIGHT, M_GAP, M_COUNT };
+enum { C_COLUMN, C_CHAIN, C_LOAD };
 
 #define MAX_FIXTURES 4
+
+/* Autoplay keyframes, in world units (see the note in INFO). */
+#define AUTOPLAY_KEYS \
+    "{\"t\":0,\"x\":8.125,\"y\":1.6,\"b\":0}," \
+    "{\"t\":0.6,\"x\":8.125,\"y\":2.397,\"b\":0}," \
+    "{\"t\":0.8,\"x\":8.125,\"y\":2.397,\"b\":1}," \
+    "{\"t\":1.05,\"x\":8.137,\"y\":2.397,\"b\":1}," \
+    "{\"t\":1.3,\"x\":8.171,\"y\":2.398,\"b\":1}," \
+    "{\"t\":1.55,\"x\":8.222,\"y\":2.399,\"b\":1}," \
+    "{\"t\":1.8,\"x\":8.282,\"y\":2.401,\"b\":1}," \
+    "{\"t\":2.05,\"x\":8.342,\"y\":2.403,\"b\":1}," \
+    "{\"t\":2.3,\"x\":8.393,\"y\":2.406,\"b\":1}," \
+    "{\"t\":2.55,\"x\":8.427,\"y\":2.407,\"b\":1}," \
+    "{\"t\":2.8,\"x\":8.439,\"y\":2.408,\"b\":1}," \
+    "{\"t\":3.2,\"x\":8.439,\"y\":2.408,\"b\":0}," \
+    "{\"t\":4.2,\"x\":8.739,\"y\":1.808,\"b\":0}," \
+    "{\"t\":10,\"x\":8.125,\"y\":1.6,\"b\":0}"
 
 static const char INFO[] =
     "{\"abi\":2,\"id\":\"cloth\",\"name\":\"Tearing cloth\","
@@ -82,10 +132,11 @@ static const char INFO[] =
     "read from its Lagrange multiplier as lambda/h^2 and averaged over a step, passes the "
     "strength setting. The tests compare a hanging chain with the exact catenary, the tension at "
     "the top of a chain with the weight below it, and the load that breaks a thread with its "
-    "setting. Limits: the cloth lives in the plane and never collides with itself.\","
+    "setting; the Chain scene and the live charts show the same comparisons. Limits: the "
+    "cloth lives in the plane and never collides with itself.\","
     "\"world\":{\"x0\":0,\"y0\":0,\"x1\":16,\"y1\":9},"
     "\"scenes\":[{\"id\":0,\"name\":\"Curtain\"},{\"id\":1,\"name\":\"Flag in wind\"},"
-    "{\"id\":2,\"name\":\"Net\"}],"
+    "{\"id\":2,\"name\":\"Net\"},{\"id\":3,\"name\":\"Chain\"}],"
     "\"params\":["
     "{\"id\":0,\"name\":\"Tool\",\"kind\":\"choice\",\"options\":[\"Pull\",\"Cut\",\"Throw\"],"
     "\"default\":0},"
@@ -94,14 +145,42 @@ static const char INFO[] =
     "{\"id\":2,\"name\":\"Wind\",\"kind\":\"range\",\"unit\":\"m/s\",\"min\":0,\"max\":30,"
     "\"step\":0.5,\"default\":0,\"restart\":false},"
     "{\"id\":3,\"name\":\"Gravity\",\"kind\":\"range\",\"unit\":\"m/s\\u00b2\",\"min\":0,"
-    "\"max\":20,\"step\":0.01,\"default\":9.81,\"restart\":false}],"
+    "\"max\":20,\"step\":0.01,\"default\":9.81,\"restart\":false},"
+    "{\"id\":4,\"name\":\"Show hidden links\",\"kind\":\"toggle\",\"default\":0,"
+    "\"overlay\":true}],"
     "\"tool_param\":0,"
     "\"tools\":[{\"id\":0,\"name\":\"Pull\",\"hint\":\"Drag a point of the cloth; yank to tear\"},"
     "{\"id\":1,\"name\":\"Cut\",\"hint\":\"Swipe across threads to cut them\"},"
     "{\"id\":2,\"name\":\"Throw\",\"hint\":\"Drag to aim, let go to throw a circle\"}],"
     "\"actions\":[{\"id\":0,\"name\":\"Reset sheet\"},{\"id\":1,\"name\":\"Drop circles\"}],"
     "\"metrics\":[{\"name\":\"Threads\",\"unit\":\"\"},{\"name\":\"Torn\",\"unit\":\"\"},"
-    "{\"name\":\"Peak load\",\"unit\":\"%\"},{\"name\":\"Physics\",\"unit\":\"ms\"}]}";
+    "{\"name\":\"Peak load\",\"unit\":\"%\"},{\"name\":\"Physics\",\"unit\":\"ms\"},"
+    "{\"name\":\"Top tension\",\"unit\":\"N\"},{\"name\":\"Weight below\",\"unit\":\"N\"},"
+    "{\"name\":\"Catenary gap\",\"unit\":\"%\"}],"
+    "\"charts\":["
+    "{\"title\":\"Tension down the middle column\",\"x\":\"Thread (from the rod)\","
+    "\"y\":\"Tension (N)\",\"series\":[\"Measured\",\"Weight below\"]},"
+    "{\"title\":\"Chain vs catenary\",\"x\":\"x (m)\",\"y\":\"Height (m)\","
+    "\"series\":[\"Chain\",\"Catenary\"]},"
+    "{\"title\":\"Highest thread load\",\"x\":\"Time (s)\",\"y\":\"% of strength\","
+    "\"series\":[\"Most loaded thread\",\"Breaks at 100%\"]}],"
+    /* T = lambda / h^2 (h = 1/960 s); T_top = n_below m g; the catenary. */
+    "\"equations\":["
+    "{\"text\":\"T = \\u03bb \\u00f7 h\\u00b2   (h = 1/960 s)\",\"metrics\":[4]},"
+    "{\"text\":\"T_top = n_below \\u00b7 m \\u00b7 g   (m = 0.015 kg)\",\"metrics\":[4,5]},"
+    "{\"text\":\"y = y\\u2080 \\u2212 a\\u00b7(cosh(D/2a) \\u2212 cosh((x \\u2212 x\\u2098)/a))\","
+    "\"metrics\":[6]}],"
+    /* Curtain, tool Pull: press on the hem in the middle, pull it 0.31 m to the
+     * right along the arc its column swings on (eased over 2 s), hold, let go,
+     * and move the hand away while the curtain swings. 2D cloth cannot fold
+     * out of its plane, so a sideways pull shears the whole sheet: its shear
+     * links add up to about 30 N/m at the hem, and pulls much past 0.4 m tear a
+     * thread at the default 20 N. The loop is long enough for the swing to die
+     * down before the next press (a 6 s loop grabs a swinging hem and snaps a
+     * thread). test.c plays it and checks that no thread breaks. */
+    "\"autoplay\":{\"loop_s\":10,\"keys\":["
+    AUTOPLAY_KEYS
+    "]}}";
 
 /* min, max, value, default, restart, integer. Static values, so set and get
  * work before demo_init. */
@@ -110,6 +189,7 @@ static DemoParam params[P_COUNT] = {
     [P_STRENGTH] = {2.0f, 60.0f, 20.0f, 20.0f, 0, 0},
     [P_WIND]     = {0.0f, 30.0f, 0.0f, 0.0f, 0, 0},
     [P_GRAVITY]  = {0.0f, 20.0f, 9.81f, 9.81f, 0, 0},
+    [P_HIDDEN]   = {0.0f, 1.0f, 0.0f, 0.0f, 0, 1},
 };
 
 /* ---- State ---------------------------------------------------------------------- */
@@ -131,6 +211,11 @@ static struct {
     float fixture[MAX_FIXTURES][4];
     int   fixtureCount;
     int   dirty;              /* something changed since the last frame        */
+    int   column[SHEET_NY - 1]; /* Curtain: link index of each vertical thread of
+                                 the middle column, from the rod down        */
+    int   chainFirst;         /* Chain: node index of the left pin             */
+    int   chainPinLink;       /* Chain: link index of the thread at that pin   */
+    double chainA;            /* Chain: catenary parameter of the chain (m)    */
 } g = {.tool = -1};
 
 static float fixtureBuf[MAX_FIXTURES * DEMO_LINE_FLOATS];
@@ -140,7 +225,17 @@ static float nodeBuf[CLOTH_MAX_NODES * DEMO_POINT_FLOATS];
 static float discBuf[CLOTH_MAX_DISCS * DEMO_POINT_FLOATS];
 static float ghostBuf[DEMO_POINT_FLOATS];
 static float guideBuf[DEMO_LINE_FLOATS];
+static float hiddenBuf[CLOTH_MAX_LINKS * DEMO_LINE_FLOATS];
 static DemoFrame frame;
+
+/* Chart data (MEM-2: static, filled in place). */
+static float columnXY[2 * (SHEET_NY - 1)];    /* Curtain: (thread, tension)    */
+static float columnRef[4];                    /* Curtain: weight below, a line */
+static float chainXY[2 * (CHAIN_LINKS + 1)];  /* Chain: node positions         */
+static float chainRef[2 * CHAIN_REF_POINTS];  /* Chain: the exact catenary     */
+static float loadHist[2 * LOAD_CAP];          /* (time, % of strength) per step */
+static float loadRef[4];                      /* the 100% line                 */
+static DemoKitTrace loadTrace = {loadHist, LOAD_CAP, 0, DEMO_KIT_TRACE_SCROLL, 1, 0};
 
 Cloth *cloth_demo(void) { return &cloth; }
 
@@ -177,6 +272,11 @@ static void load_scene(int scene)
     g.fixtureCount = 0;
     g.tool = -1;
     g.hasTrail = 0;
+    for (int j = 0; j < SHEET_NY - 1; j++) g.column[j] = -1;
+    g.chainFirst = -1;
+    g.chainPinLink = -1;
+    demo_kit_trace_reset(&loadTrace);
+    demo_kit_trace_push(&loadTrace, 0.0f, 0.0f); /* nothing loaded before the first step */
 
     const float strength = params[P_STRENGTH].value;
     const float width = (float)(SHEET_NX - 1) * CLOTH_SPACING; /* 9.75 m */
@@ -194,7 +294,43 @@ static void load_scene(int scene)
         first = cloth_build_sheet(&cloth, &s);
         for (int i = 0; i < SHEET_NX; i++) cloth_pin(&cloth, first + i);
         add_fixture(s.x0 - 0.3f, s.yTop, s.x0 + width + 0.3f, s.yTop);
+        /* The tension chart follows the vertical threads of the middle column. */
+        for (int k = 0; k < cloth.linkCount; k++) {
+            const ClothLink *l = &cloth.link[k];
+            const int j = ((int)l->a - first) / SHEET_NX, i = ((int)l->a - first) % SHEET_NX;
+            if (l->kind == CLOTH_THREAD && i == MID_COLUMN && j >= 0 && j < SHEET_NY - 1 &&
+                (int)l->b == (int)l->a + SHEET_NX)
+                g.column[j] = k;
+        }
         break;
+    case SCENE_CHAIN: {
+        /* test.c's catenary chain, started on the straight line between its
+         * pins (0.2 m apart, so every thread is slack) so it falls into shape.
+         * Threads only: no shear or bend links, which would stiffen it. */
+        const int n = CHAIN_LINKS;
+        for (int k = 0; k <= n; k++) {
+            const float x = CHAIN_XA + (CHAIN_XB - CHAIN_XA) * (float)k / (float)n;
+            const int node = cloth_add_node(&cloth, x, CHAIN_Y, (k == 0 || k == n) ? 0.0f : CLOTH_NODE_MASS);
+            if (k == 0) g.chainFirst = node;
+        }
+        for (int k = 0; k < n; k++) {
+            const int l = cloth_add_link(&cloth, g.chainFirst + k, g.chainFirst + k + 1, CLOTH_THREAD,
+                                         CLOTH_SPACING, CLOTH_THREAD_COMPLIANCE, 0.0f); /* unbreakable: see CHAIN_LINKS */
+            if (k == 0) g.chainPinLink = l;
+        }
+        add_fixture(CHAIN_XA, 0.0f, CHAIN_XA, CHAIN_Y + 0.2f);
+        add_fixture(CHAIN_XB, 0.0f, CHAIN_XB, CHAIN_Y + 0.2f);
+        /* The exact curve, sampled once: it depends only on the geometry. */
+        const double D = CHAIN_XB - CHAIN_XA, xm = 0.5 * (CHAIN_XA + CHAIN_XB);
+        const double a = cloth_catenary_a(D, (double)n * CLOTH_SPACING);
+        g.chainA = a;
+        for (int p = 0; p < CHAIN_REF_POINTS; p++) {
+            const double x = CHAIN_XA + D * (double)p / (double)(CHAIN_REF_POINTS - 1);
+            chainRef[2 * p] = (float)x;
+            chainRef[2 * p + 1] = (float)(CHAIN_Y - a * (cosh(D / (2.0 * a)) - cosh((x - xm) / a)));
+        }
+        break;
+    }
     case SCENE_FLAG:
         /* Sewn to a pole along its left edge; the scene turns the wind on.
          * Each row then hangs from its own pin like a chain blown sideways,
@@ -337,10 +473,13 @@ static void step_once(void *ctx)
     cloth.gravity = params[P_GRAVITY].value;
     cloth.wind = params[P_WIND].value;
     cloth_step(&cloth, (float)STEP);
+    /* One point per fixed step, on the simulated clock (never wall time). */
+    demo_kit_trace_push(&loadTrace, (float)cloth.time, 100.0f * cloth.peakRatio);
 }
 
 static void apply_strength(void)
 {
+    if (g.scene == SCENE_CHAIN) return; /* the chain's threads never break */
     const float f = params[P_STRENGTH].value;
     for (int k = 0; k < cloth.linkCount; k++)
         if (cloth.link[k].kind == CLOTH_THREAD) cloth.link[k].breakForce = f;
@@ -411,6 +550,77 @@ void demo_action(int id)
 
 static float lerp(float a, float b, float t) { return a + (b - a) * t; }
 
+static float finite_or_zero(double v) { return isfinite(v) ? (float)v : 0.0f; }
+
+/* The proof metrics and charts, from the current state; bx, by are the
+ * blended node positions the layers use. */
+static void fill_proof(const float *bx, const float *by)
+{
+    const Cloth *c = &cloth;
+    const double mg = (double)CLOTH_NODE_MASS * c->gravity; /* the gravity of the last step */
+    double top = 0.0, weight = 0.0, gap = 0.0;
+
+    frame.chart_count = 0;
+    if (g.scene == SCENE_CURTAIN) {
+        /* Thread k (1 = at the rod) of the middle column holds the SHEET_NY - k
+         * nodes below it; a torn thread holds nothing. */
+        for (int j = 0; j < SHEET_NY - 1; j++) {
+            const int k = g.column[j];
+            const double f = k >= 0 && c->link[k].alive ? c->link[k].force : 0.0;
+            columnXY[2 * j] = (float)(j + 1);
+            columnXY[2 * j + 1] = finite_or_zero(f);
+        }
+        top = columnXY[1];
+        weight = (SHEET_NY - 1) * mg;
+        columnRef[0] = 1.0f;
+        columnRef[1] = finite_or_zero(weight);
+        columnRef[2] = (float)(SHEET_NY - 1);
+        columnRef[3] = finite_or_zero(mg);
+        DemoChart *ch = demo_kit_chart(&frame, C_COLUMN, 0.0f, 0.0f, (float)SHEET_NY, 0.0f);
+        demo_kit_chart_series(ch, columnXY, SHEET_NY - 1);
+        demo_kit_chart_series(ch, columnRef, 2);
+    } else if (g.scene == SCENE_CHAIN && g.chainFirst >= 0 && g.chainPinLink >= 0) {
+        const int p = g.chainFirst, n = CHAIN_LINKS;
+        const double D = CHAIN_XB - CHAIN_XA, xm = 0.5 * (CHAIN_XA + CHAIN_XB), a = g.chainA;
+        /* Top tension at the left pin is the upward pull of its thread: by
+         * symmetry each pin holds up half of the n - 1 hanging nodes. */
+        const ClothLink *l = &c->link[g.chainPinLink];
+        const double dx = c->x[p + 1] - c->x[p], dy = c->y[p] - c->y[p + 1], d = sqrt(dx * dx + dy * dy);
+        top = l->alive && d > 1e-9 ? l->force * dy / d : 0.0;
+        weight = 0.5 * (n - 1) * mg;
+        /* Catenary gap: the largest vertical distance between a hanging node and
+         * the curve, as a share of the span (test.c's measure). */
+        for (int k = 1; k < n; k++) {
+            const double y = CHAIN_Y - a * (cosh(D / (2.0 * a)) - cosh((c->x[p + k] - xm) / a));
+            gap = fmax(gap, fabs(c->y[p + k] - y));
+        }
+        gap = 100.0 * gap / D;
+        for (int k = 0; k <= n; k++) {
+            chainXY[2 * k] = bx[p + k];
+            chainXY[2 * k + 1] = by[p + k];
+        }
+        DemoChart *ch = demo_kit_chart(&frame, C_CHAIN, 0.0f, 0.0f, 0.0f, 0.0f);
+        demo_kit_chart_series(ch, chainXY, n + 1);
+        demo_kit_chart_series(ch, chainRef, CHAIN_REF_POINTS);
+    }
+    if (g.scene != SCENE_CHAIN) {
+        /* A strip chart of the last LOAD_WINDOW seconds, with the line where a
+         * thread breaks. */
+        const float tl = loadTrace.count > 0 ? loadTrace.xy[2 * (loadTrace.count - 1)] : 0.0f;
+        const float x1 = fmaxf(LOAD_WINDOW, tl), x0 = x1 - LOAD_WINDOW;
+        loadRef[0] = x0;
+        loadRef[1] = 100.0f;
+        loadRef[2] = x1;
+        loadRef[3] = 100.0f;
+        DemoChart *ch = demo_kit_chart(&frame, C_LOAD, x0, 0.0f, x1, 0.0f);
+        demo_kit_chart_series(ch, loadTrace.xy, loadTrace.count);
+        demo_kit_chart_series(ch, loadRef, 2);
+    }
+    frame.metrics[M_TOP] = finite_or_zero(top);
+    frame.metrics[M_WEIGHT] = finite_or_zero(weight);
+    frame.metrics[M_GAP] = finite_or_zero(gap);
+}
+
 const DemoFrame *demo_frame(void)
 {
     const float t = demo_kit_alpha(&g.stepper);
@@ -462,6 +672,25 @@ const DemoFrame *demo_frame(void)
         o[4] = THREAD_WIDTH;
         o[5] = stress;
         o[6] = (float)DEMO_STYLE_NORMAL;
+    }
+
+    /* hidden links: the shear and bend links, drawn only on request */
+    int hidden = 0;
+    if (params[P_HIDDEN].value > 0.5f) {
+        for (int k = 0; k < c->linkCount; k++) {
+            const ClothLink *l = &c->link[k];
+            if (!l->alive || l->kind == CLOTH_THREAD) continue;
+            const float u = fminf(fabsf(l->force) / HIDDEN_FORCE, 1.0f);
+            const float v = 0.5f + 0.5f * copysignf(sqrtf(u), l->force);
+            float *o = &hiddenBuf[hidden++ * DEMO_LINE_FLOATS];
+            o[0] = bx[l->a];
+            o[1] = by[l->a];
+            o[2] = bx[l->b];
+            o[3] = by[l->b];
+            o[4] = l->kind == CLOTH_BEND ? BEND_DRAW_WIDTH : SHEAR_DRAW_WIDTH;
+            o[5] = isfinite(v) ? v : 0.5f;
+            o[6] = (float)(l->kind == CLOTH_BEND ? DEMO_STYLE_DASHED : DEMO_STYLE_NORMAL);
+        }
     }
 
     /* nodes */
@@ -524,6 +753,7 @@ const DemoFrame *demo_frame(void)
     demo_kit_layer(&L[L_FIXTURES], DEMO_LINES, g.fixtureCount, fixtureBuf, DEMO_PAL_MONO, 0);
     demo_kit_layer(&L[L_FILL], DEMO_TRIANGLES, tris, fillBuf, DEMO_PAL_MONO, 0);
     demo_kit_layer(&L[L_THREADS], DEMO_LINES, threads, threadBuf, DEMO_PAL_STRESS, 0);
+    demo_kit_layer(&L[L_HIDDEN], DEMO_LINES, hidden, hiddenBuf, DEMO_PAL_DIVERGE, 0);
     demo_kit_layer(&L[L_NODES], DEMO_POINTS, c->nodeCount, nodeBuf, DEMO_PAL_MONO, 0);
     demo_kit_layer(&L[L_DISCS], DEMO_POINTS, discs, discBuf, DEMO_PAL_MATERIAL, 0);
     demo_kit_layer(&L[L_GHOST], DEMO_POINTS, ghosts, ghostBuf, DEMO_PAL_MATERIAL, 0);
@@ -531,11 +761,11 @@ const DemoFrame *demo_frame(void)
     frame.layer_count = L_COUNT;
 
     frame.metric_count = M_COUNT;
-    frame.chart_count = 0;
     frame.metrics[M_THREADS] = (float)c->threadsAlive;
     frame.metrics[M_TORN] = (float)c->threadsBroken;
     frame.metrics[M_PEAK] = 100.0f * c->peakRatio;
     frame.metrics[M_PHYSICS] = g.stepper.last_ms;
+    fill_proof(bx, by);
 
     frame.sim_time = (float)g.stepper.sim_time;
     frame.view[0] = 0.0f;

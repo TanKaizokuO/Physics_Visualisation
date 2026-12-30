@@ -8,14 +8,24 @@
  *   3. A thread breaks when the load on it reaches its breaking force.
  *   4. The demo's curtain, hanging under its own weight, stretches its longest
  *      thread by less than 5%.
+ *   5. The demo's charts, after running the Curtain and the Chain: every
+ *      chart has a measured series and every point is finite.
+ *   6. The demo's autoplay script (demo_info "autoplay"), played through
+ *      demo_pointer at 60 Hz for two loops, tears no thread.
+ *   7. The demo's Curtain: the top thread of the middle column carries the
+ *      weight below it (the live "Top tension" and "Weight below" metrics).
+ *   8. The demo's Chain scene settles on the catenary (the live "Catenary
+ *      gap" metric), with the demo's own drag.
  *
  * Checks 1 to 3 use the same solver and material as the demo (cloth.c,
- * cloth.h) in a separate Cloth; check 4 runs the demo itself through
- * shared/demo.h. Drag only damps motion, so the tests raise it to settle
+ * cloth.h) in a separate Cloth; checks 4 to 8 run the demo itself through
+ * shared/demo.h. Drag only damps motion, so checks 1 to 3 raise it to settle
  * faster: it changes no static shape or force.
  */
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "cloth.h"
 #include "demo.h"
@@ -25,22 +35,15 @@
 #define TEST_DRAG   3.0f  /* 1/s */
 #define TEST_BOX    40.0f /* m: a box large enough that no wall is ever touched */
 
+/* The demo's scenes and metrics, as listed in its demo_info. */
+#define SCENE_CURTAIN 0
+#define SCENE_CHAIN   3
+#define M_TOP    4 /* "Top tension", N                                          */
+#define M_WEIGHT 5 /* "Weight below", N                                         */
+#define M_GAP    6 /* "Catenary gap", % of the span                             */
+
 static Cloth chain;
 
-/* The catenary through two pins at the same height, D apart, for a chain of
- * length S > D: y = y_pin - a (cosh(D / 2a) - cosh((x - x_mid) / a)), where a
- * solves 2 a sinh(D / 2a) = S. The left side falls from infinity to D as a
- * grows, so bisection on a always finds the root. */
-static double catenary_a(double D, double S)
-{
-    double lo = D / 400.0, hi = 1e6;
-    for (int i = 0; i < 300; i++) {
-        double mid = 0.5 * (lo + hi);
-        if (2.0 * mid * sinh(D / (2.0 * mid)) > S) lo = mid; /* too long: a must grow */
-        else hi = mid;
-    }
-    return 0.5 * (lo + hi);
-}
 
 /* A vertical chain of n links hanging from a pin at (x, top): node 0 is the
  * pin, node k hangs k rest lengths below it. */
@@ -73,7 +76,10 @@ static void check_catenary(void)
         cloth_add_link(&chain, k, k + 1, CLOTH_THREAD, CLOTH_SPACING, CLOTH_THREAD_COMPLIANCE, 0.0f);
     for (int s = 0; s < 40 * 60; s++) cloth_step(&chain, DT);
 
-    const double a = catenary_a(D, S);
+    /* The catenary parameter: cloth_catenary_a (cloth.c) solves 2 a sinh(D / 2a)
+     * = S by bisection. It is mathematics, not the solver, and the demo's Chain
+     * chart uses the same function. */
+    const double a = cloth_catenary_a(D, S);
     double gap = 0.0, lowest = yp;
     for (int k = 1; k < n; k++) {
         double y = yp - a * (cosh(D / (2.0 * a)) - cosh((chain.x[k] - xm) / a));
@@ -156,6 +162,183 @@ static void check_sheet_stretch(void)
                   worst <= 0.05, 0);
 }
 
+static void run_demo(double seconds)
+{
+    const int steps = (int)(seconds * 60.0 + 0.5);
+    for (int s = 0; s < steps; s++) demo_advance(DT, 0.0f);
+}
+
+/* Every chart the frame reports has a measured series with points, and every
+ * point of every series is finite. The Curtain shows two charts (column
+ * tension, thread load), the Chain one (chain vs catenary). */
+static void check_charts(void)
+{
+    static const int scenes[2] = {SCENE_CURTAIN, SCENE_CHAIN};
+    static const int expected[2] = {2, 1};
+    int problems = 0, charts = 0;
+    for (int si = 0; si < 2; si++) {
+        if (!demo_init(1, scenes[si])) {
+            printf("     (demo_init(1, %d) failed)\n", scenes[si]);
+            problems++;
+            continue;
+        }
+        run_demo(5.0);
+        const DemoFrame *f = demo_frame();
+        if (f->chart_count != expected[si]) {
+            printf("     (scene %d shows %d charts, expected %d)\n", scenes[si], (int)f->chart_count, expected[si]);
+            problems++;
+        }
+        for (int ci = 0; ci < f->chart_count && ci < DEMO_MAX_CHARTS; ci++) {
+            const DemoChart *c = &f->charts[ci];
+            charts++;
+            if (c->series_count < 1 || c->series[0].count < 1 || !c->series[0].data) {
+                printf("     (scene %d chart %d (info %d) has no measured points)\n", scenes[si], ci, (int)c->info);
+                problems++;
+            }
+            for (int k = 0; k < c->series_count && k < DEMO_MAX_SERIES; k++) {
+                const DemoSeries *sr = &c->series[k];
+                for (int p = 0; sr->data && p < 2 * sr->count; p++)
+                    if (!isfinite(sr->data[p])) problems++;
+            }
+            if (!isfinite(c->x0) || !isfinite(c->x1) || !isfinite(c->y0) || !isfinite(c->y1)) problems++;
+        }
+    }
+    results_check("Charts after running Curtain and Chain: empty or non-finite", (double)problems, 0.0,
+                  (double)problems, 0.0, "problems", problems == 0 && charts == 3, 0);
+}
+
+/* ---- The autoplay script, read from demo_info as the page reads it -------------------- */
+
+typedef struct Key {
+    double t, x, y;
+    int    b;
+} Key;
+
+/* Reads a number that follows "name": in [p, end); returns 0 if missing. */
+static int json_number(const char *p, const char *end, const char *name, double *out)
+{
+    char pat[16];
+    snprintf(pat, sizeof pat, "\"%s\":", name);
+    const char *q = strstr(p, pat);
+    if (!q || q >= end) return 0;
+    char *stop = NULL;
+    *out = strtod(q + strlen(pat), &stop);
+    return stop != q + strlen(pat);
+}
+
+/* Fills keys from demo_info's "autoplay"; returns the key count (0 if none). */
+static int read_autoplay(Key *keys, int cap, double *loop)
+{
+    const char *info = demo_info();
+    const char *a = strstr(info, "\"autoplay\":");
+    if (!a) return 0;
+    const char *end = strstr(a, "]}");
+    if (!end || !json_number(a, end, "loop_s", loop)) return 0;
+    int n = 0;
+    const char *p = strstr(a, "\"keys\":");
+    while (p && n < cap) {
+        p = strchr(p, '{');
+        if (!p || p > end) break;
+        const char *close = strchr(p, '}');
+        if (!close) break;
+        double t, x, y, b;
+        if (!json_number(p, close, "t", &t) || !json_number(p, close, "x", &x) || !json_number(p, close, "y", &y) ||
+            !json_number(p, close, "b", &b))
+            return 0;
+        keys[n++] = (Key){t, x, y, (int)b};
+        p = close + 1;
+    }
+    return n;
+}
+
+/* The pointer at time t, played as the page and tools/iface_test.c play it:
+ * nothing held before the first key, x and y linear between keys, the buttons
+ * of the key before. */
+static void autoplay_at(const Key *k, int n, double t, float *x, float *y, int *b)
+{
+    if (t < k[0].t) {
+        *x = (float)k[0].x;
+        *y = (float)k[0].y;
+        *b = 0;
+        return;
+    }
+    int i = 0;
+    while (i + 1 < n && k[i + 1].t <= t) i++;
+    double u = 0.0;
+    if (i + 1 < n && k[i + 1].t > k[i].t) u = (t - k[i].t) / (k[i + 1].t - k[i].t);
+    const Key *nx = i + 1 < n ? &k[i + 1] : &k[i];
+    *x = (float)(k[i].x + (nx->x - k[i].x) * u);
+    *y = (float)(k[i].y + (nx->y - k[i].y) * u);
+    *b = k[i].b;
+}
+
+/* The page loops the autoplay while the visitor is idle, so it must never tear
+ * the curtain at the default strength. Two loops at 60 Hz, released at
+ * loop_s, in scene 0 with the default tool (Pull). */
+static void check_autoplay(void)
+{
+    static Key keys[64];
+    double loop = 0.0;
+    const int n = read_autoplay(keys, 64, &loop);
+    double peak = NAN;
+    int broken = -1;
+    if (n > 0 && loop > 0.0 && demo_init(1, SCENE_CURTAIN)) {
+        demo_set_param(0, 0.0f); /* the Pull tool, the default */
+        const Cloth *c = cloth_demo();
+        const int frames = (int)ceil(loop * 60.0);
+        peak = 0.0;
+        for (int l = 0; l < 2; l++) {
+            for (int k = 0; k <= frames; k++) {
+                float x, y;
+                int b;
+                autoplay_at(keys, n, (double)k / 60.0, &x, &y, &b);
+                if (k == frames) b = 0; /* released at loop_s */
+                demo_pointer(0, x, y, b);
+                demo_advance(DT, 0.0f);
+                peak = fmax(peak, c->peakRatio);
+            }
+        }
+        broken = c->threadsBroken;
+    } else {
+        printf("     (no autoplay script in demo_info, or the Curtain did not load)\n");
+    }
+    results_check("Autoplay, two loops: highest thread load (no thread may break)", 100.0 * peak, 100.0, peak, 1.0,
+                  "of strength", broken == 0 && peak < 1.0, 0);
+    if (broken > 0) printf("     (%d threads broke)\n", broken);
+}
+
+/* The Curtain's live metrics after it settles: the top thread of the middle
+ * column against the weight below it. Same tolerance as check 2. The shear
+ * and bend links carry the rest (a few per cent; see README.md). */
+static void check_curtain_tension(void)
+{
+    double top = NAN, weight = NAN;
+    if (demo_init(1, SCENE_CURTAIN)) {
+        run_demo(10.0);
+        const DemoFrame *f = demo_frame();
+        if (f->metric_count > M_WEIGHT) {
+            top = f->metrics[M_TOP];
+            weight = f->metrics[M_WEIGHT];
+        }
+    }
+    const double err = fabs(top - weight) / weight;
+    results_check("Curtain: top thread of the middle column vs weight below", top, weight, err, 0.05, "N",
+                  err <= 0.05, 0);
+}
+
+/* The Chain scene's live "Catenary gap" after it settles with the demo's own
+ * drag (0.8 /s). Same tolerance as check 1: 1% of the span. */
+static void check_chain_scene(void)
+{
+    double gap = NAN;
+    if (demo_init(1, SCENE_CHAIN)) {
+        run_demo(30.0);
+        const DemoFrame *f = demo_frame();
+        if (f->metric_count > M_GAP) gap = f->metrics[M_GAP] / 100.0;
+    }
+    results_check("Chain scene vs catenary (largest gap / span)", gap, 0.0, gap, 0.01, "of span", gap <= 0.01, 0);
+}
+
 int main(void)
 {
     results_begin("cloth");
@@ -163,5 +346,9 @@ int main(void)
     check_top_tension();
     check_breaking_load();
     check_sheet_stretch();
+    check_charts();
+    check_autoplay();
+    check_curtain_tension();
+    check_chain_scene();
     return results_end();
 }

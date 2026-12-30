@@ -301,10 +301,10 @@ static void settled_pile(void)
  * setup has no sine or cosine, after 3,600 steps. A tool in tools/ compares these numbers
  * between the native and the WebAssembly results. A double holds 32 bits exactly, so the
  * 64-bit pe_hash is recorded as two halves. The scene runs twice; the halves must repeat. */
-static void state_hash(void)
+static uint64_t state_hash(void)
 {
     uint64_t h[2];
-    for (int run = 0; run < 2; run++) h[run] = scene_hash(1, CIRCLES_FUNNEL, CIRCLES_LARGE, 3600);
+    for (int run = 0; run < 2; run++) h[run] = scene_hash(1, CIRCLES_FUNNEL, CIRCLES_LARGE, CIRCLES_PARITY_STEPS);
     int same = h[0] == h[1];
     printf("     pe_hash %016llx (%d circles)\n", (unsigned long long)h[0], w->bodyCount);
     double hi[2], lo[2];
@@ -314,6 +314,94 @@ static void state_hash(void)
     }
     results_check("State hash after 3,600 steps (high 32 bits)", hi[0], hi[1], fabs(hi[0] - hi[1]), 0, "", same, 0);
     results_check("State hash after 3,600 steps (low 32 bits)", lo[0], lo[1], fabs(lo[0] - lo[1]), 0, "", same, 0);
+    return h[0];
+}
+
+/* ---- what the page shows ----------------------------------------------------------- */
+
+static uint64_t frame_hash_metrics(const DemoFrame *f)
+{
+    uint64_t h = 0;
+    for (int k = 0; k < 4; k++) h |= (uint64_t)f->metrics[CIRCLES_M_HASH0 + k] << (16 * k);
+    return h;
+}
+
+/* The page's "bit for bit with native" badge: in the first scene with default parameters it
+ * waits for the Steps metric to reach 3,600 and compares the four hash metrics with the hash
+ * recorded above (results/circles-native.json, high and low 32 bits). This runs the scene the
+ * way the page does, through demo_advance, with 1.5 steps per call, so the parity step falls
+ * inside a call, and checks that the metrics carry exactly the recorded hash, and keep it. */
+static void parity_metrics(uint64_t recorded)
+{
+    demo_set_param(CIRCLES_P_WORLD, CIRCLES_LARGE);
+    demo_init(1, CIRCLES_FUNNEL);
+    const DemoFrame *f = demo_frame();
+    int bad = f->metrics[CIRCLES_M_STEPS] != 0 || frame_hash_metrics(f) != pe_hash(w);
+    while (demo_frame()->metrics[CIRCLES_M_STEPS] < CIRCLES_PARITY_STEPS) demo_advance(1.5f * PE_DT, 0);
+    f = demo_frame();
+    const double steps = f->metrics[CIRCLES_M_STEPS];
+    uint64_t shown = frame_hash_metrics(f);
+    for (int i = 0; i < 30; i++) demo_advance(1.5f * PE_DT, 0); /* held after the parity step */
+    bad += frame_hash_metrics(demo_frame()) != shown;
+    printf("     metrics after %.0f steps: %016llx, recorded %016llx\n", steps, (unsigned long long)shown,
+           (unsigned long long)recorded);
+    int pass = shown == recorded && bad == 0 && steps >= CIRCLES_PARITY_STEPS && steps <= CIRCLES_PARITY_STEPS + 2;
+    results_check("Hash metrics through the interface equal the recorded state hash", shown == recorded, 1,
+                  shown != recorded || bad, 0, "", pass, 0);
+}
+
+/* Every chart the frame carries: kind, finite points, and at least `least` measured points
+ * in the chart with index `info` (0 = only check that it is absent). */
+static int chart_problems(const DemoFrame *f, int info, int least)
+{
+    int bad = 0, found = 0;
+    for (int c = 0; c < f->chart_count; c++) {
+        const DemoChart *ch = &f->charts[c];
+        bad += ch->kind != DEMO_CHART_LINE || ch->info < 0 || ch->info >= CIRCLES_CHARTS;
+        for (int s = 0; s < ch->series_count; s++)
+            for (int k = 0; k < 2 * ch->series[s].count; k++) bad += !isfinite(ch->series[s].data[k]);
+        if (ch->info == info) found = ch->series_count > 0 ? ch->series[0].count : -1;
+    }
+    if (least > 0 && found < least) {
+        printf("     chart %d has %d points, expected %d or more\n", info, found, least);
+        bad++;
+    }
+    return bad;
+}
+
+/* The live charts and the inside view. The Momentum test scene is test.c's momentum check
+ * run through the interface, so after the same 150 steps its momentum change must meet the
+ * same 0.1%, and its chart must show it. */
+static void charts_and_overlay(void)
+{
+    int bad = 0;
+    demo_set_param(CIRCLES_P_WORLD, CIRCLES_LARGE);
+    demo_init(1, CIRCLES_FUNNEL);
+    frames(300);
+    bad += chart_problems(demo_frame(), CIRCLES_C_ENERGY, 40);
+    demo_set_param(CIRCLES_P_CONTACTS, 1);
+    const DemoFrame *f = demo_frame();
+    int lines = f->layers[CIRCLES_L_CONTACTS].count, contacts = w->contactCount;
+    demo_set_param(CIRCLES_P_CONTACTS, 0);
+    int off = demo_frame()->layers[CIRCLES_L_CONTACTS].count;
+    printf("     inside view: %d contact lines for %d contacts; %d when off\n", lines, contacts, off);
+    bad += !(lines > 0 && lines <= contacts && off == 0);
+
+    demo_init(1, CIRCLES_MOMENTUM);
+    frames(150);
+    f = demo_frame();
+    bad += chart_problems(f, CIRCLES_C_MOMENTUM, 50) + chart_problems(f, CIRCLES_C_KINETIC, 50);
+    const float change = f->metrics[CIRCLES_M_MOMENTUM];
+    const DemoChart *m = NULL;
+    for (int c = 0; c < f->chart_count; c++)
+        if (f->charts[c].info == CIRCLES_C_MOMENTUM) m = &f->charts[c];
+    float last = m && m->series[0].count ? m->series[0].data[2 * m->series[0].count - 1] : NAN;
+    printf("     Momentum test scene after 150 steps: momentum changed %.5f%%, chart ends at %.5f%%\n",
+           (double)change, (double)last);
+    bad += !(fabsf(last - 100.0f) <= 0.1f);
+    results_check("Momentum test scene, through the interface: momentum change after 150 steps", change, 0,
+                  change, 0.1, "%", change <= 0.1f, 0);
+    results_check("Live charts and the inside view are filled and finite", bad, 0, bad, 0, "problems", bad == 0, 0);
 }
 
 int main(void)
@@ -326,6 +414,8 @@ int main(void)
     free_fall();
     restitution();
     settled_pile();
-    state_hash();
+    uint64_t recorded = state_hash();
+    parity_metrics(recorded);
+    charts_and_overlay();
     return results_end();
 }

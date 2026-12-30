@@ -102,7 +102,9 @@ typedef struct Cloth {
     int    nodeCount, linkCount, triCount;
     int    threadsAlive; /* threads still whole                                  */
     int    threadsBroken;/* threads broken by force or cut since the reset       */
-    float  peakRatio;    /* largest force / breakForce over live threads, last step */
+    float  peakRatio;    /* largest force / breakForce over the threads whole at the
+                            end of the last step's substeps, taken before breaking:
+                            above 1 when a thread broke in that step               */
 
     /* Nodes. Positions and velocities are doubles. A substep of 1/960 s moves
      * a node resting under gravity by g h^2 = 11 micrometres, and the force a
@@ -184,6 +186,12 @@ int  cloth_nearest_node(const Cloth *c, float x, float y, float maxDist);
 void cloth_grab(Cloth *c, int node);
 void cloth_grab_move(Cloth *c, float x, float y);
 void cloth_release(Cloth *c);
+
+/* The catenary parameter a for a chain of length S hung between two pins at
+ * the same height, D apart (S > D): the root of 2 a sinh(D / 2a) = S, by
+ * bisection. The curve is y = y_pin - a (cosh(D / 2a) - cosh((x - x_mid) / a)).
+ * Mathematics only, shared by the Chain scene's chart and test.c. */
+double cloth_catenary_a(double D, double S);
 
 /* Defined by demo.c: the cloth the demo runs, so test.c can inspect it. */
 Cloth *cloth_demo(void);
