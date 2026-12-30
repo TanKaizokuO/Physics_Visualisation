@@ -3,12 +3,21 @@
 #
 # Security for every response (HST-6): only this site, plus the
 # 'wasm-unsafe-eval' that WebAssembly compilation needs. No inline scripts or
-# styles anywhere, so neither needs 'unsafe-inline'. No COOP/COEP yet: only
-# threads need cross-origin isolation (HST-7).
+# styles anywhere, so neither needs 'unsafe-inline'.
+#
+# Cross-origin isolation (COOP + COEP; plan v2 B4, replacing HST-7's "not
+# yet"): it gives the page SharedArrayBuffer, which the threaded water module
+# (water-high-mt) needs. It is set on every response, not only the page,
+# because each pthread Worker loads a module from /demos/ and a Worker needs
+# the same isolation as the page that starts it. It breaks nothing here: the
+# CSP above already keeps every script, style, image and fetch on this site
+# (or data:), and the GitHub links are plain navigations, which COEP ignores.
 /*
   Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
 
 # Caching (HST-5). Cloudflare joins values when several rules set the same
 # header, so each path gets exactly one Cache-Control rule below and the

@@ -1,0 +1,27 @@
+{
+  "demo": "water-high-mt",
+  "build": "native",
+  "commit": "6680aba",
+  "checks": [
+    {"name": "Frame packs each fluid particle once (Dots look)", "measured": 1800, "reference": 1800, "error": 0, "tolerance": 0, "unit": "particles", "pass": true, "headline": false},
+    {"name": "Dam front vs Martin & Moyce (1952): mean error, time aligned at Z = 1.44", "measured": 2.5682791331460302, "reference": 0, "error": 2.5682791331460302, "tolerance": 10, "unit": "%", "pass": true, "headline": true},
+    {"name": "Dam front: worst error, time aligned (information)", "measured": 4.4202300489142976, "reference": null, "error": 4.4202300489142976, "tolerance": null, "unit": "%", "pass": true, "headline": false},
+    {"name": "Dam front: mean error without the time alignment (information)", "measured": 9.5725607858455053, "reference": null, "error": 9.5725607858455053, "tolerance": null, "unit": "%", "pass": true, "headline": false},
+    {"name": "Still tank: bottom pressure against rho g h", "measured": 101.48683300823134, "reference": 100, "error": 1.4868330082313364, "tolerance": 5, "unit": "%", "pass": true, "headline": false},
+    {"name": "Still tank: largest compression", "measured": 0.24593013804405928, "reference": 0, "error": 0.24593013804405928, "tolerance": 1, "unit": "%", "pass": true, "headline": false},
+    {"name": "Still tank: fastest particle over the last second", "measured": 0.020227814093232155, "reference": 0, "error": 0.020227814093232155, "tolerance": 0.070000000298023224, "unit": "m/s", "pass": true, "headline": false},
+    {"name": "Still tank: surface within 2 particle spacings of 1.2 m", "measured": 1.2009495496749878, "reference": 1.2, "error": 0.00094954967498783738, "tolerance": 0.079999998211860657, "unit": "m", "pass": true, "headline": false},
+    {"name": "Dam break: peak compression of any particle", "measured": 10.032206773757935, "reference": 0, "error": 10.032206773757935, "tolerance": 15, "unit": "%", "pass": true, "headline": false},
+    {"name": "Dam break: mean compression, highest over the run", "measured": 0.24349940940737724, "reference": 0, "error": 0.24349940940737724, "tolerance": 1, "unit": "%", "pass": true, "headline": false},
+    {"name": "Dam break: energy never rises above the start", "measured": 0.079771040152332162, "reference": 0, "error": 0.079771040152332162, "tolerance": 1, "unit": "%", "pass": true, "headline": false},
+    {"name": "Dam break: settled volume from the mean height", "measured": 0.60877874368149787, "reference": 0.5999999848427251, "error": 1.4631265100904844, "tolerance": 5, "unit": "%", "pass": true, "headline": false},
+    {"name": "Dam break: particles kept", "measured": 6000, "reference": 6000, "error": 0, "tolerance": 0, "unit": "particles", "pass": true, "headline": false},
+    {"name": "Dam break: no invalid numbers", "measured": 1, "reference": 1, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false},
+    {"name": "Dam break: neighbour lists never overflow", "measured": 0, "reference": 0, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false},
+    {"name": "Sleep: the falling drop comes to rest and the physics stops", "measured": 44.25, "reference": 0, "error": 44.25, "tolerance": 120, "unit": "s", "pass": true, "headline": false},
+    {"name": "Sleep: frames are marked unchanged while nothing touches the water", "measured": 0, "reference": 0, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false},
+    {"name": "Sleep: a touch wakes the water", "measured": 1, "reference": 1, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false},
+    {"name": "Live chart: the Martin & Moyce scene shows the headline's mean error", "measured": 2.5682790279388428, "reference": 2.5682791331460302, "error": 1.0520718740636426e-07, "tolerance": 0.01, "unit": "%", "pass": true, "headline": false},
+    {"name": "Live charts and the inside view are filled and finite", "measured": 0, "reference": 0, "error": 0, "tolerance": 0, "unit": "problems", "pass": true, "headline": false}
+  ]
+}

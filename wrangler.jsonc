@@ -1,6 +1,10 @@
 // Cloudflare Workers Static Assets (HST-1): an assets-only Worker that serves
 // the finished site in dist/, built by `make web` in GitHub Actions (HST-2).
 // Headers come from dist/_headers (web/_headers); missing pages get 404.html.
+// Static Assets applies _headers to every asset response (up to 100 rules) but
+// not to responses made by Worker code. This Worker has no code (no "main"),
+// so the COOP/COEP headers that wasm threads need reach every file. Add a
+// script later and it must set them on its own responses.
 {
   "name": "physics-engines-demo",
   "compatibility_date": "2026-12-01",

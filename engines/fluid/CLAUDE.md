@@ -67,6 +67,9 @@ never sets a level, so without one the engine is High.
 - Results are bit-identical for 1, 2, 3 and 4 threads, with or without floating bodies (`check-threads`).
 - `FLUID_NO_THREADS` (automatic under Emscripten without pthreads) runs every `parallel_for` whole on
   the caller, which is exactly the one-thread path, so it gives the same results as one thread.
+- `-DFLUID_THREADS=n` makes `fluid_init` (and so `fluid_create`) start with a pool of n threads. The
+  water demo's `high-mt` variant uses it with `-pthread` under Emscripten (wasm threads); its Node
+  test results match single-threaded High exactly. Without the flag the code is unchanged.
 - There is **no** exact-repeat promise across machines or builds: AVX2 against scalar, and native
   against WebAssembly, differ in fused multiply-add and the 12-bit reciprocal, so trajectories drift
   apart. Never build with `-ffast-math`.

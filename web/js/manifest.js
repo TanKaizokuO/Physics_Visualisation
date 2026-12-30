@@ -16,6 +16,11 @@
  * @property {string} label   shown on the quality control
  * @property {string} module  Emscripten ES module
  * @property {string} wasm    its WebAssembly file
+ * @property {boolean} [threads]  built with wasm threads (pthreads, shared
+ *                                memory): usable only when crossOriginIsolated
+ *                                is true and navigator.hardwareConcurrency >= 4;
+ *                                otherwise the page must leave it out entirely
+ *                                (picker, defaults, share links, slow-down steps)
  */
 
 /**
@@ -44,6 +49,12 @@ export const DEMOS = Object.freeze([
             { id: 'low', label: 'Low', module: 'demos/water-low.mjs', wasm: 'demos/water-low.wasm' },
             { id: 'medium', label: 'Medium', module: 'demos/water-medium.mjs', wasm: 'demos/water-medium.wasm' },
             { id: 'high', label: 'High', module: 'demos/water-high.mjs', wasm: 'demos/water-high.wasm' },
+            // High on 4 threads (the caller and 3 pthread Workers): the same
+            // physics and results, only faster. Needs cross-origin isolation.
+            {
+                id: 'high-mt', label: 'High', threads: true,
+                module: 'demos/water-high-mt.mjs', wasm: 'demos/water-high-mt.wasm',
+            },
         ],
         // Medium with a mouse, Low on a touch screen (WAT-2).
         defaultVariant: { mouse: 'medium', touch: 'low' },

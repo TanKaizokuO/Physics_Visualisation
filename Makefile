@@ -99,6 +99,18 @@ module_flags = -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createDemo -sENVIRONM
   -sDYNAMIC_EXECUTION=0 -sEXPORTED_FUNCTIONS=$(DEMO_EXPORTS) \
   -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP32,HEAPF32,UTF8ToString
 
+# A threaded module (-pthread in <demo>_VARIANT_LDFLAGS_WEB_<variant>) starts each
+# pthread as a Worker running its own .mjs, which Emscripten names by the output
+# file: new URL("<build>.mjs", import.meta.url). tools/build_site.mjs puts a hash
+# in that name but cannot rewrite a file's reference to itself, so point the
+# Worker at the module's own URL. Fails if Emscripten writes that line differently.
+# $(call pthread_self_url,<build>)
+pthread_self_url = sed -i.bak 's|new URL("$(1)\.mjs",import\.meta\.url)|new URL(import.meta.url)|g' $(MODULE_DIR)/$(1).mjs && \
+  rm -f $(MODULE_DIR)/$(1).mjs.bak && grep -q 'new Worker(new URL(import\.meta\.url)' $(MODULE_DIR)/$(1).mjs && \
+  ! grep -q '"$(1)\.mjs"' $(MODULE_DIR)/$(1).mjs \
+  || { echo "$(1): Emscripten's pthread Worker line changed; update pthread_self_url in the Makefile" >&2; \
+       rm -f $(MODULE_DIR)/$(1).mjs $(MODULE_DIR)/$(1).wasm; exit 1; }
+
 # Test programs in Node: real files (results.h writes JSON), real exit codes and
 # the module's stack. tools/node_env.js passes RESULTS_DIR to getenv(). Physics
 # tests and the benchmark may grow memory for their own data; the interface
@@ -143,6 +155,7 @@ D_$(1)_CFLAGS   := $$(strip $$($(1)_CFLAGS))
 D_$(1)_VARIANTS := $$(strip $$($(1)_VARIANTS))
 D_$(1)_MEM      := $$(strip $$($(1)_MEMORY_MB))
 $$(foreach v,$$(D_$(1)_VARIANTS),$$(eval D_$(1)_VFLAGS_$$(v) := $$$$(strip $$$$($(1)_VARIANT_FLAGS_$$(v)))))
+$$(foreach v,$$(D_$(1)_VARIANTS),$$(eval D_$(1)_VLDWEB_$$(v) := $$$$(strip $$$$($(1)_VARIANT_LDFLAGS_WEB_$$(v)))))
 $$(if $$(D_$(1)_ENG),$$(if $$(E_$$(D_$(1)_ENG)_SRC),,$$(error demo '$(1)': engine '$$(D_$(1)_ENG)' has no $$(D_$(1)_ENG)_SRC; is engines/$$(D_$(1)_ENG)/engine.mk there?)))
 ifeq ($$(D_$(1)_MEM),)
 $$(warning demo '$(1)': $(1)_MEMORY_MB is not set in its demo.mk (MEM-1); using 32)
@@ -177,6 +190,9 @@ B_$(1)_DIR    := $$(D_$(2)_DIR)
 B_$(1)_ENG    := $$(D_$(2)_ENG)
 B_$(1)_MEM    := $$(D_$(2)_MEM)
 B_$(1)_VFLAGS := $$(if $(3),$$(D_$(2)_VFLAGS_$(3)))
+# Extra flags for this variant's WebAssembly links, after the usual ones
+# (<demo>_VARIANT_LDFLAGS_WEB_<variant>, e.g. -pthread for water-high-mt).
+B_$(1)_VLDWEB := $$(if $(3),$$(D_$(2)_VLDWEB_$(3)))
 
 # Sources: the demo's own files (strict flags); extra files that live in an
 # engine folder (engine flags plus the demo's include paths); the engine; the test.
@@ -305,7 +321,8 @@ endif
 # -- WebAssembly module (the page's), then its state size (MEM-3) --
 $(MODULE_DIR)/$(1).mjs $(MODULE_DIR)/$(1).wasm &: $$(B_$(1)_W_OBJS) | check-emcc
 	@mkdir -p $$(@D)
-	$$(EMCC) -O3 -msimd128 $$(call module_flags,$$(B_$(1)_MEM)) -o $(MODULE_DIR)/$(1).mjs $$(B_$(1)_W_OBJS)
+	$$(EMCC) -O3 -msimd128 $$(call module_flags,$$(B_$(1)_MEM)) $$(B_$(1)_VLDWEB) -o $(MODULE_DIR)/$(1).mjs $$(B_$(1)_W_OBJS)
+	$$(if $$(filter -pthread,$$(B_$(1)_VLDWEB)),@$$(call pthread_self_url,$(1)))
 	@sh tools/state_size.sh $(1) wasm $$(B_$(1)_MEM) "$$(WASM_SIZE)" $$(B_$(1)_W_OBJS) \
 	  || { rm -f $(MODULE_DIR)/$(1).mjs $(MODULE_DIR)/$(1).wasm; exit 1; }
 
@@ -313,7 +330,7 @@ $(MODULE_DIR)/$(1).mjs $(MODULE_DIR)/$(1).wasm &: $$(B_$(1)_W_OBJS) | check-emcc
 ifneq ($$(strip $$(B_$(1)_SRC_TEST)),)
 $(WEB_DIR)/test-$(1).js: $$(B_$(1)_SRC_TEST) $$(B_$(1)_W_OBJS) $$(B_$(1)_HDRS) tools/node_env.js $(COMMIT_FILE) | check-emcc $(WEB_DIR)/package.json
 	$$(EMCC) $$(B_$(1)_W_DEMO) -DDEMO_BUILD_KIND=\"wasm\" -DDEMO_COMMIT=\"$(COMMIT)\" \
-	  $$(call node_test_flags,$$(B_$(1)_MEM)) -o $$@ $$(B_$(1)_SRC_TEST) $$(B_$(1)_W_OBJS)
+	  $$(call node_test_flags,$$(B_$(1)_MEM)) $$(B_$(1)_VLDWEB) -o $$@ $$(B_$(1)_SRC_TEST) $$(B_$(1)_W_OBJS)
 TESTS_WEB += $(WEB_DIR)/test-$(1).js
 CHECK_WEB += check-web-test-$(1)
 endif
@@ -322,13 +339,13 @@ $$(B_$(1)_W_TOOL)/iface_test.o: tools/iface_test.c Makefile | check-emcc
 	@mkdir -p $$(@D)
 	$$(EMCC) $$(B_$(1)_W_DEMO) -Itools $$(B_$(1)_TOOLDEFS) $(DEPFLAGS) -c $$< -o $$@
 $(WEB_DIR)/iface-$(1).js: $$(B_$(1)_W_TOOL)/iface_test.o $$(B_$(1)_W_OBJS) tools/node_env.js | check-emcc $(WEB_DIR)/package.json
-	$$(EMCC) -O3 -msimd128 $$(call node_iface_flags,$$(B_$(1)_MEM)) -o $$@ $$(B_$(1)_W_TOOL)/iface_test.o $$(B_$(1)_W_OBJS)
+	$$(EMCC) -O3 -msimd128 $$(call node_iface_flags,$$(B_$(1)_MEM)) $$(B_$(1)_VLDWEB) -o $$@ $$(B_$(1)_W_TOOL)/iface_test.o $$(B_$(1)_W_OBJS)
 
 $$(B_$(1)_W_TOOL)/bench_demo.o: tools/bench_demo.c Makefile | check-emcc
 	@mkdir -p $$(@D)
 	$$(EMCC) $$(B_$(1)_W_DEMO) -Itools $$(B_$(1)_TOOLDEFS) -DDEMO_BUILD_KIND=\"wasm\" $(DEPFLAGS) -c $$< -o $$@
 $(WEB_DIR)/bench-$(1).js: $$(B_$(1)_W_TOOL)/bench_demo.o $$(B_$(1)_W_OBJS) tools/node_env.js | check-emcc $(WEB_DIR)/package.json
-	$$(EMCC) -O3 -msimd128 $$(call node_test_flags,$$(B_$(1)_MEM)) -o $$@ $$(B_$(1)_W_TOOL)/bench_demo.o $$(B_$(1)_W_OBJS)
+	$$(EMCC) -O3 -msimd128 $$(call node_test_flags,$$(B_$(1)_MEM)) $$(B_$(1)_VLDWEB) -o $$@ $$(B_$(1)_W_TOOL)/bench_demo.o $$(B_$(1)_W_OBJS)
 
 MODULES       += $(MODULE_DIR)/$(1).mjs
 IFACES_WEB    += $(WEB_DIR)/iface-$(1).js

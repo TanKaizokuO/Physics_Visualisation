@@ -11,6 +11,13 @@ void fluid_init(Fluid *f) {
     f->gy = -GRAVITY;
     f->alpha = ALPHA0;
     fluid_clear(f);
+#ifdef FLUID_THREADS
+    // A build may start every Fluid with a pool, as the threaded WebAssembly
+    // water does (-DFLUID_THREADS=4 -pthread). Results are the same for any
+    // thread count, so only the speed changes. Call fluid_init once per Fluid:
+    // a second call would lose this pool.
+    f->pool = pool_create(FLUID_THREADS);
+#endif
 }
 
 Fluid *fluid_create(void) {
