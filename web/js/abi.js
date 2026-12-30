@@ -79,8 +79,10 @@ export const FRAME_CHARTS_OFFSET = 516;
 export const CHART_BYTES = 44;
 export const SERIES_BYTES = 8;
 
-/* The same offsets as 32-bit word indices, which is how the views read them.
+/* The same offsets as 32-bit word indices, which is how the views read them
+ * (exported for web/js/worker.js, which copies frames out of wasm memory).
  * Frame: */
+export const FRAME_WORDS = FRAME_BYTES >> 2; // 173
 const F_CHANGED = 0;       // byte 0
 const F_LAYER_COUNT = 1;   // byte 4
 const F_METRIC_COUNT = 2;  // byte 8
@@ -228,6 +230,21 @@ export class FrameReader {
     }
 
     /**
+     * Read from another buffer from now on: a frame the worker copied out of
+     * its module's memory, in web/js/worker.js, laid out like wasm memory with
+     * the DemoFrame at byte 0. Pass ready-made views to allocate nothing.
+     * @param {ArrayBufferLike} buffer
+     * @param {Float32Array} [f32]  a view of all of `buffer`
+     * @param {Int32Array} [i32]    a view of all of `buffer`
+     */
+    setBuffer(buffer, f32, i32) {
+        if (this.f32.buffer === buffer) return;
+        this.f32 = f32 || new Float32Array(buffer);
+        this.i32 = i32 || new Int32Array(buffer);
+        this.frame.f32 = this.f32;
+    }
+
+    /**
      * Decode the frame at byte address `ptr` (the value demo_frame returned).
      * The data the layers point at stays valid only until the next call into
      * the demo, so draw before calling anything else.
@@ -300,6 +317,69 @@ export class FrameReader {
         }
         return fr;
     }
+}
+
+/**
+ * Floats copyFrame() writes for a decoded frame: the DemoFrame itself plus
+ * the data of every live layer and chart series.
+ * @param {FrameView} fr
+ * @returns {number}
+ */
+export function frameCopyFloats(fr) {
+    let n = FRAME_WORDS;
+    for (let i = 0; i < fr.layerCount; i++) n += fr.layers[i].floats;
+    for (let i = 0; i < fr.chartCount; i++) {
+        const C = fr.charts[i];
+        for (let k = 0; k < C.seriesCount; k++) n += 2 * C.series[k].count;
+    }
+    return n;
+}
+
+/**
+ * Copy one frame out of a module's memory into a buffer of its own, laid out
+ * the same way: the DemoFrame at byte 0, then the live layer and series data,
+ * with each data pointer rewritten to the byte address of its copy. A
+ * FrameReader on that buffer then reads it at address 0 (setBuffer, read(0)).
+ * The worker, web/js/worker.js, sends frames to the page this way.
+ * @param {FrameReader} reader  reader of the module's memory
+ * @param {number} ptr          what demo_frame returned
+ * @param {FrameView} fr        reader.read(ptr), already validated
+ * @param {Float32Array} dstF32 views of the target buffer, at least
+ * @param {Int32Array} dstI32   frameCopyFloats(fr) long
+ * @returns {number} floats written
+ */
+export function copyFrame(reader, ptr, fr, dstF32, dstI32) {
+    const b = (ptr >>> 0) >>> 2;
+    const src = reader.f32;
+    dstI32.set(reader.i32.subarray(b, b + FRAME_WORDS), 0);
+    let pos = FRAME_WORDS;
+    for (let i = 0; i < DEMO_MAX_LAYERS; i++) {
+        const w = F_LAYERS + i * LAYER_WORDS + L_DATA;
+        const L = fr.layers[i];
+        if (i >= fr.layerCount || L.floats === 0) {
+            dstI32[w] = 0; // read as an empty layer
+            continue;
+        }
+        dstF32.set(src.subarray(L.offset, L.offset + L.floats), pos);
+        dstI32[w] = pos << 2;
+        pos += L.floats;
+    }
+    for (let i = 0; i < fr.chartCount; i++) {
+        const C = fr.charts[i];
+        for (let k = 0; k < DEMO_MAX_SERIES; k++) {
+            const w = F_CHARTS + i * CHART_WORDS + C_SERIES + k * SERIES_WORDS + S_DATA;
+            const S = C.series[k];
+            if (k >= C.seriesCount || S.count === 0) {
+                dstI32[w] = 0; // read as an empty series
+                continue;
+            }
+            const n = 2 * S.count;
+            dstF32.set(src.subarray(S.offset, S.offset + n), pos);
+            dstI32[w] = pos << 2;
+            pos += n;
+        }
+    }
+    return pos;
 }
 
 function clampInt(v, lo, hi) {

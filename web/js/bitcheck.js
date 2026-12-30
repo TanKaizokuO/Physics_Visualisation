@@ -257,6 +257,25 @@ export class BitCheck {
         this.onChange(this);
     }
 
+    /**
+     * Look at the settings again once the module has answered: a worker
+     * in web/js/remote.js reports the values a scene set itself only after
+     * started() ran. It can only end a clean start, never make one, so a
+     * touch in between still counts.
+     */
+    confirm() {
+        const demo = this.demo;
+        if (!this.cleanStart || !demo) return;
+        const p = demo.info.params.find((q) => !q.overlay && demo.getParam(q.id) !== Math.fround(q.default));
+        if (!p) return;
+        this.cleanStart = false;
+        this.reason = `It runs with every setting at its default; ${p.name} is not.`;
+        if (this.state === 'counting') {
+            this.state = 'idle';
+            this.onChange(this);
+        }
+    }
+
     /** The visitor or autoplay changed the run: it no longer matches the test. */
     touched() {
         if (!this.cleanStart) return;

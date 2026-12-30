@@ -5,6 +5,7 @@
  * Module map:
  *   manifest.js   which demos exist and where their files are
  *   runtime.js    load one Emscripten module; wrap the nine C functions
+ *   remote.js     the same, with the module in a Web Worker: worker.js
  *   abi.js        read DemoFrame/DemoLayer out of wasm memory
  *   loop.js       requestAnimationFrame loop, time cap, budget, speed
  *   input.js      pointer events -> demo_pointer, in world units
@@ -20,7 +21,8 @@
  *   share.js      share links: scene, seed and settings in the hash
  */
 import { DEMOS, DEFAULT_DEMO, findDemo } from './manifest.js';
-import { Demo, DemoLoadError, SEED } from './runtime.js';
+import { DemoLoadError, SEED } from './runtime.js';
+import { loadDemo, workerMode } from './remote.js';
 import { FrameLoop } from './loop.js';
 import { PointerInput } from './input.js';
 import { Renderer } from './render/renderer.js';
@@ -71,6 +73,15 @@ const aboutEls = {
 
 /** Touch-primary device: phone defaults, touch parameter values, smaller buffer. */
 const touchScreen = matchMedia('(pointer: coarse)').matches;
+/** Where the physics runs: a worker unless ?worker=0; see remote.js. */
+const WORKER_MODE = workerMode();
+/**
+ * Threaded modules (manifest variants with "threads": true) need
+ * SharedArrayBuffer, which only a cross-origin isolated page has, and cores
+ * to spare for their pthreads.
+ */
+const threadsOk = globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer === 'function' &&
+    (navigator.hardwareConcurrency || 0) >= 4;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 const state = {
@@ -78,9 +89,11 @@ const state = {
     entry: null,
     /** @type {string | null} quality level shown, for demos with variants */
     variant: null,
+    /** @type {import('./manifest.js').DemoVariant[]} the levels offered for this demo */
+    variants: [],
     /** The level was picked by the page, not the visitor; only then may it drop (WAT-3). */
     variantAuto: true,
-    /** @type {Demo | null} */
+    /** @type {import('./runtime.js').Demo | import('./remote.js').RemoteDemo | null} */
     demo: null,
     /** Bumped on every open(), so a slow load that finishes late is dropped. */
     token: 0,
@@ -160,10 +173,15 @@ const loop = new FrameLoop({
     cap() {
         return bitcheck.cap();
     },
-    after(frame, now, running) {
+    peek(frame) {
         bitcheck.frame(frame);
+    },
+    after(frame, now, running) {
         proof.frame(frame, now, running);
         sound.frame(frame, now, running);
+    },
+    fail(err) {
+        if (state.demo && state.entry) demoFailed(state.demo, state.entry, {}, err);
     },
 });
 loop.onFirstDraw = () => {
@@ -286,6 +304,9 @@ async function open(entry, opts = {}) {
     els.ledeName.textContent = entry.title;
     els.ledeText.textContent = entry.blurb;
     els.canvas.setAttribute('aria-label', `Live simulation: ${entry.title}`);
+    // If the manifest knows the world's shape, take it now, so the stage does
+    // not change height when the module arrives.
+    if (typeof (/** @type {any} */ (entry)).aspect === 'number') setAspect((/** @type {any} */ (entry)).aspect);
     setHint('');
     hideFallback();
     renderAbout(aboutEls, entry, null);
@@ -294,10 +315,11 @@ async function open(entry, opts = {}) {
     let moduleUrl = entry.module || '';
     let wasmUrl = entry.wasm || '';
     let variantId;
-    if (entry.variants && entry.variants.length) {
+    state.variants = offeredVariants(entry);
+    if (state.variants.length) {
         const wanted = opts.variant ||
             (entry.defaultVariant && (touchScreen ? entry.defaultVariant.touch : entry.defaultVariant.mouse));
-        const v = entry.variants.find((x) => x.id === wanted) || entry.variants[0];
+        const v = state.variants.find((x) => x.id === wanted) || state.variants[0];
         variantId = v.id;
         moduleUrl = v.module;
         wasmUrl = v.wasm;
@@ -313,10 +335,9 @@ async function open(entry, opts = {}) {
     }
 
     setStatus('Loading…');
-    /** @type {Demo} */
     let demo;
     try {
-        demo = await Demo.load(moduleUrl, wasmUrl);
+        demo = await loadDemo(moduleUrl, wasmUrl, WORKER_MODE);
     } catch (err) {
         if (token === state.token) showLoadError(err, entry, opts);
         return;
@@ -359,9 +380,7 @@ async function open(entry, opts = {}) {
     const w = info.world;
     state.view.set([w.x0, w.y0, w.x1, w.y1]);
     if (renderer) renderer.setDefaultView(w);
-    // The stage takes the world's shape; CSSOM writes are allowed by the CSP.
-    const aspect = (w.x1 - w.x0) / (w.y1 - w.y0);
-    els.stage.style.setProperty('--aspect', String(Math.min(2.4, Math.max(1, aspect))));
+    setAspect((w.x1 - w.x0) / (w.y1 - w.y0));
 
     els.ledeName.textContent = info.name || entry.title;
     els.ledeText.textContent = info.summary || entry.blurb;
@@ -374,7 +393,7 @@ async function open(entry, opts = {}) {
         els.stage.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth', block: 'start' });
     });
     controls.build(demo, {
-        variants: entry.variants, variant: state.variant || undefined, auto: state.variantAuto,
+        variants: state.variants, variant: state.variant || undefined, auto: state.variantAuto,
         touch: touchScreen,
     });
     state.look = findLook(info);
@@ -389,6 +408,28 @@ async function open(entry, opts = {}) {
     setTransportEnabled(true);
     setStatus('');
     state.slowWindows = 0;
+    // Where the physics runs, for tests and bug reports: page, worker, or a
+    // worker that shares its frames (cross-origin isolated). Set once the
+    // demo runs and the stage has its final shape; removed when it stops.
+    document.documentElement.dataset.physics = !demo.remote ? 'page' : demo.shared ? 'worker-shared' : 'worker';
+    if (demo.remote) {
+        demo.onError = (err) => demoFailed(demo, entry, opts, err);
+        demo.onSceneFailed = () => {
+            if (state.demo !== demo) return;
+            notice('That scene could not be loaded.');
+            afterRestart();
+        };
+        // What the first scene set itself (its tool, say) arrives with the
+        // worker's first frame: show it then.
+        demo.whenSynced(() => {
+            if (state.demo !== demo) return;
+            bitcheck.confirm();
+            controls.sync();
+            updateLook();
+            const hint = toolHint(demo) || info.hint;
+            if (hint !== els.hint.textContent) setHint(hint);
+        });
+    }
 
     if (state.motionHold) {
         loop.pause('motion');
@@ -398,9 +439,20 @@ async function open(entry, opts = {}) {
     loop.attach(demo);
 }
 
+/**
+ * The stage takes the world's shape, within limits; CSSOM writes are allowed
+ * by the CSP.
+ * @param {number} aspect  width / height
+ */
+function setAspect(aspect) {
+    if (!(aspect > 0)) return;
+    els.stage.style.setProperty('--aspect', String(Math.min(2.4, Math.max(1, aspect))));
+}
+
 /** Stop the current demo and drop every reference to it (WEB-4). */
 function teardown() {
     loop.detach();
+    delete document.documentElement.dataset.physics;
     input.attach(null);
     autoplay.attach(null);
     stopTilt(false);
@@ -451,6 +503,51 @@ function showLoadError(err, entry, opts) {
     showFallback('This demo could not be loaded.', text, () => open(entry, opts));
 }
 
+/**
+ * The running demo failed: a trap in its module, or its worker died. Show the
+ * error panel with a way to start it again.
+ * @param {object} demo
+ * @param {import('./manifest.js').DemoEntry} entry
+ * @param {OpenOptions} opts
+ * @param {unknown} err
+ */
+function demoFailed(demo, entry, opts, err) {
+    if (state.demo !== demo) return;
+    teardown();
+    if (err instanceof DemoLoadError) {
+        showLoadError(err, entry, opts);
+        return;
+    }
+    console.error(err);
+    setStatus('');
+    showFallback('This demo stopped.',
+        'The simulation hit an error and could not go on. Starting it again usually works.',
+        () => open(entry, opts));
+}
+
+/**
+ * The quality levels to offer. A threaded variant ("threads": true) is used
+ * only where threads can run (threadsOk); there it takes the place of the
+ * level it speeds up (named by "base", or its id without "-mt", or the same
+ * label), keeping that level's id and label, so links and results still match.
+ * @param {import('./manifest.js').DemoEntry} entry
+ * @returns {import('./manifest.js').DemoVariant[]}
+ */
+function offeredVariants(entry) {
+    const all = entry.variants || [];
+    /** @type {any[]} */
+    const out = all.filter((v) => !(/** @type {any} */ (v)).threads);
+    if (!threadsOk) return out;
+    for (const t of /** @type {any[]} */ (all)) {
+        if (!t.threads) continue;
+        const base = typeof t.base === 'string' ? t.base : t.id.replace(/-mt$/, '');
+        const i = out.findIndex((v) => v.id === base || v.label === t.label);
+        if (i >= 0) out[i] = { ...out[i], module: t.module, wasm: t.wasm, threads: true };
+        else out.push(t);
+    }
+    return out;
+}
+
 /** Scene and parameter values, so a change of quality level keeps them. */
 function captureState() {
     const demo = state.demo;
@@ -484,19 +581,24 @@ function restartScene() {
 function afterRestart() {
     bitcheck.started();
     sound.restart();
-    controls.sync();
-    updateLook();
-    // A scene may choose its own tool (Empty tank selects Pour): show that
-    // tool's hint. When it changed, show it even after the first touch, for
-    // a moment, as a tool change does.
-    const demo = state.demo;
-    if (demo) {
-        const hint = toolHint(demo) || demo.info.hint;
-        if (hint !== els.hint.textContent) showHint(hint);
-    }
     state.slowWindows = 0;
     loop.restartClock();
     loop.requestDraw();
+    const demo = state.demo;
+    if (!demo) return;
+    // At once on this thread; with a worker, once it has loaded the scene,
+    // so the values the scene set itself are known.
+    demo.whenSynced(() => {
+        if (state.demo !== demo) return;
+        bitcheck.confirm();
+        controls.sync();
+        updateLook();
+        // A scene may choose its own tool (Empty tank selects Pour): show that
+        // tool's hint. When it changed, show it even after the first touch, for
+        // a moment, as a tool change does.
+        const hint = toolHint(demo) || demo.info.hint;
+        if (hint !== els.hint.textContent) showHint(hint);
+    });
 }
 
 /**
@@ -531,7 +633,7 @@ function updateLook() {
     loop.requestDraw();
 }
 
-/** @param {Demo} demo */
+/** @param {import('./runtime.js').DemoCore} demo */
 function toolHint(demo) {
     const { tool_param: tp, tools } = demo.info;
     if (tp < 0) return '';
@@ -550,7 +652,7 @@ function toolHint(demo) {
  */
 function onSpeedWindow(speed) {
     const entry = state.entry;
-    if (!entry || !entry.variants || !state.variantAuto || !state.demo) return;
+    if (!entry || !state.variants.length || !state.variantAuto || !state.demo) return;
     // The first window holds compilation and warm-up; it says nothing.
     if (loop.meter.windows <= 1) {
         state.slowWindows = 0;
@@ -559,10 +661,10 @@ function onSpeedWindow(speed) {
     state.slowWindows = speed < SLOW_SPEED ? state.slowWindows + 1 : 0;
     if (state.slowWindows < 2) return;
     state.slowWindows = 0;
-    const i = entry.variants.findIndex((v) => v.id === state.variant);
+    const i = state.variants.findIndex((v) => v.id === state.variant);
     if (i <= 0) return; // already the lowest level
-    const from = entry.variants[i];
-    const to = entry.variants[i - 1];
+    const from = state.variants[i];
+    const to = state.variants[i - 1];
     open(entry, { variant: to.id, auto: true, carry: captureState() }).then(() => {
         if (state.entry === entry && state.variant === to.id) {
             notice(`Water switched to ${to.label} quality: ${from.label} could not keep up in real time ` +
@@ -979,7 +1081,7 @@ function route() {
         // The same demo with new settings: apply them without reloading it,
         // unless they ask for another quality level.
         if (!link || !state.demo) return;
-        if (link.variant && entry.variants && link.variant !== state.variant) {
+        if (link.variant && state.variants.length && link.variant !== state.variant) {
             open(entry, { variant: link.variant, auto: false, link });
             return;
         }
@@ -992,13 +1094,13 @@ function route() {
         loadScene(scene);
         return;
     }
-    const known = link && link.variant && entry.variants && entry.variants.some((v) => v.id === link.variant);
+    const known = link && link.variant && offeredVariants(entry).some((v) => v.id === link.variant);
     open(entry, known ? { variant: link.variant, auto: false, link } : { link });
 }
 
 /**
  * Set a share link's parameters and seed on a demo; returns the scene to load.
- * @param {Demo} demo
+ * @param {import('./runtime.js').DemoCore} demo
  * @param {import('./share.js').LinkState} link
  */
 function applyLinkSettings(demo, link) {

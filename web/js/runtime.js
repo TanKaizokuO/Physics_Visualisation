@@ -4,7 +4,8 @@
  * A demo is an Emscripten ES module (see CLAUDE.md, "WebAssembly modules")
  * whose default export is the factory `createDemo`. This file imports it,
  * checks the interface version, parses its self-description, and wraps the
- * nine C functions of shared/demo.h in a small class.
+ * nine C functions of shared/demo.h in a small class. The worker uses the
+ * same loading code, and RemoteDemo in remote.js shares DemoCore below.
  */
 import { DEMO_ABI, FrameReader } from './abi.js';
 
@@ -87,74 +88,39 @@ export class DemoLoadError extends Error {
  */
 
 /**
- * One running instance of a demo module.
- *
- * Dropping the last reference to it (and to `module`) frees its WebAssembly
- * memory; dispose() makes sure this object holds none (WEB-4).
+ * What every demo has, wherever its module runs: the parsed description, the
+ * scene and seed, and the parameter list. Demo (below) runs the module on the
+ * page's thread; RemoteDemo, in web/js/remote.js, runs it in a worker.
  */
-export class Demo {
+export class DemoCore {
     /**
-     * Import a module and instantiate it.
-     * @param {string} moduleUrl  path of the .mjs, relative to the page
-     * @param {string} wasmUrl    path of the .wasm, relative to the page
-     * @returns {Promise<Demo>}
+     * @param {number} abi        what demo_abi() returned
+     * @param {() => string} infoText  reads the demo_info() JSON
      * @throws {DemoLoadError}
      */
-    static async load(moduleUrl, wasmUrl) {
-        // import() resolves relative to *this* file, so make both URLs absolute
-        // against the page first. The manifest's paths are page-relative.
-        const moduleHref = new URL(moduleUrl, document.baseURI).href;
-        const wasmHref = new URL(wasmUrl, document.baseURI).href;
-        let factory;
-        try {
-            const ns = await import(moduleHref);
-            factory = ns.default;
-        } catch (err) {
-            throw new DemoLoadError(`Could not load ${moduleUrl}: ${errorText(err)}`, 'network');
-        }
-        if (typeof factory !== 'function') {
-            throw new DemoLoadError(`${moduleUrl} has no default export createDemo`, 'network');
-        }
-        let module;
-        try {
-            module = await factory({
-                // The site builder renames the .wasm with a content hash, so
-                // never let Emscripten guess its location.
-                locateFile: (path) => (path.endsWith('.wasm') ? wasmHref : new URL(path, moduleHref).href),
-            });
-        } catch (err) {
-            throw new DemoLoadError(`Could not start ${wasmUrl}: ${errorText(err)}`, 'network');
-        }
-        return new Demo(module);
-    }
-
-    /**
-     * @param {any} module  the instantiated Emscripten module
-     * @throws {DemoLoadError}
-     */
-    constructor(module) {
-        this.module = module;
-        const abi = module._demo_abi();
+    constructor(abi, infoText) {
         if (abi !== DEMO_ABI) {
             throw new DemoLoadError(
                 `This demo uses interface version ${abi}; this page understands version ${DEMO_ABI}.`, 'abi');
         }
         let raw;
         try {
-            raw = JSON.parse(module.UTF8ToString(module._demo_info()));
+            raw = JSON.parse(infoText());
         } catch (err) {
             throw new DemoLoadError(`The demo's description is not valid JSON: ${errorText(err)}`, 'info');
         }
         /** @type {DemoInfo} */
         this.info = normalizeInfo(raw);
-        // Memory never grows (MEM-1), so these views stay valid.
-        const buffer = (module.HEAPU8 || module.HEAPF32).buffer;
-        this.reader = new FrameReader(buffer);
         this.scene = this.info.scenes.length ? this.info.scenes[0].id : 0;
         /** Seed for every init; a share link may choose another. */
         this.seed = SEED;
         /** @type {Map<number, ParamInfo>} */
         this.paramById = new Map(this.info.params.map((p) => [p.id, p]));
+    }
+
+    /** True when the module runs in a worker (RemoteDemo). */
+    get remote() {
+        return false;
     }
 
     /**
@@ -167,6 +133,63 @@ export class Demo {
         }
     }
 
+    /** The first scene, the one autoplay and the bit-for-bit check use. */
+    get firstScene() {
+        return this.info.scenes.length ? this.info.scenes[0].id : 0;
+    }
+
+    /** Reload the current scene. */
+    reset() {
+        return this.init(this.scene);
+    }
+
+    /**
+     * Run `fn` once the module has seen every call made so far, so values a
+     * scene sets (its tool, say) can be read with getParam. Here at once; a
+     * RemoteDemo waits for the worker's answer.
+     * @param {() => void} fn
+     */
+    whenSynced(fn) {
+        fn();
+    }
+
+    // Subclasses provide init(scene) -> boolean, setParam, getParam, pointer,
+    // action and dispose, with the meanings of shared/demo.h.
+}
+
+/**
+ * One running instance of a demo module, on the page's own thread.
+ *
+ * Dropping the last reference to it (and to `module`) frees its WebAssembly
+ * memory; dispose() makes sure this object holds none (WEB-4).
+ */
+export class Demo extends DemoCore {
+    /**
+     * Import a module and instantiate it.
+     * @param {string} moduleUrl  path of the .mjs, relative to the page
+     * @param {string} wasmUrl    path of the .wasm, relative to the page
+     * @returns {Promise<Demo>}
+     * @throws {DemoLoadError}
+     */
+    static async load(moduleUrl, wasmUrl) {
+        // import() resolves relative to *this* file, so make both URLs absolute
+        // against the page first. The manifest's paths are page-relative.
+        const module = await instantiate(new URL(moduleUrl, document.baseURI).href,
+            new URL(wasmUrl, document.baseURI).href, moduleUrl, wasmUrl);
+        return new Demo(module);
+    }
+
+    /**
+     * @param {any} module  the instantiated Emscripten module
+     * @throws {DemoLoadError}
+     */
+    constructor(module) {
+        super(module._demo_abi(), () => module.UTF8ToString(module._demo_info()));
+        this.module = module;
+        // Memory never grows (MEM-1), so these views stay valid.
+        this.reader = new FrameReader(heapBuffer(module));
+    }
+
     /**
      * Load a scene from scratch (also the reset).
      * @param {number} scene
@@ -176,16 +199,6 @@ export class Demo {
         const ok = this.module._demo_init(this.seed >>> 0, scene | 0) !== 0;
         if (ok) this.scene = scene | 0;
         return ok;
-    }
-
-    /** The first scene, the one autoplay and the bit-for-bit check use. */
-    get firstScene() {
-        return this.info.scenes.length ? this.info.scenes[0].id : 0;
-    }
-
-    /** Reload the current scene. */
-    reset() {
-        return this.init(this.scene);
     }
 
     /**
@@ -237,8 +250,45 @@ export class Demo {
     }
 }
 
+/**
+ * Import an Emscripten module and instantiate it: on the page, or in the
+ * worker, web/js/worker.js, which shares this code.
+ * @param {string} moduleHref  absolute URL of the .mjs
+ * @param {string} wasmHref    absolute URL of the .wasm
+ * @param {string} [moduleName]  for messages
+ * @param {string} [wasmName]
+ * @returns {Promise<any>} the module
+ * @throws {DemoLoadError}
+ */
+export async function instantiate(moduleHref, wasmHref, moduleName = moduleHref, wasmName = wasmHref) {
+    let factory;
+    try {
+        const ns = await import(moduleHref);
+        factory = ns.default;
+    } catch (err) {
+        throw new DemoLoadError(`Could not load ${moduleName}: ${errorText(err)}`, 'network');
+    }
+    if (typeof factory !== 'function') {
+        throw new DemoLoadError(`${moduleName} has no default export createDemo`, 'network');
+    }
+    try {
+        return await factory({
+            // The site builder renames the .wasm with a content hash, so
+            // never let Emscripten guess its location.
+            locateFile: (path) => (path.endsWith('.wasm') ? wasmHref : new URL(path, moduleHref).href),
+        });
+    } catch (err) {
+        throw new DemoLoadError(`Could not start ${wasmName}: ${errorText(err)}`, 'network');
+    }
+}
+
+/** The module's memory (it never grows, MEM-1). @param {any} module */
+export function heapBuffer(module) {
+    return (module.HEAPU8 || module.HEAPF32).buffer;
+}
+
 /** @param {unknown} err */
-function errorText(err) {
+export function errorText(err) {
     return err instanceof Error ? err.message : String(err);
 }
 
