@@ -366,20 +366,21 @@ What [CI](.github/workflows/ci.yml) does on every push and pull request:
 <summary><b>Folders</b></summary>
 
 ```text
-engines/fluid/        SPH water engine, with its own Makefile, tests and notes
-engines/circles/      circle engine pe, with its own CMake, check.sh and notes
-shared/               demo.h (the interface), demo_kit.h, rng.h, results.h
-demos/<name>/         one demo: adapter or solver, test.c, demo.mk, README with equations, tests and limits
-native/viewer.c       raylib viewer that draws any demo
-web/                  the page: HTML, CSS, ES modules, WebGL2 renderer, posters, _headers
-web/js/worker.js      the demo's module in a Web Worker (remote.js is the page's side)
-tests/replays/        recorded circles input with the expected state hash
-tests/screenshots/    stored images for the screenshot tests
-tools/                interface test, benchmarks, site builder, local server, smoke and screenshot tests
-results/              test results as JSON, read by the page
-docs/                 the specification, plan v2, and the README's cards and screenshots
-.github/workflows/    build, test and deploy
-wrangler.jsonc        Cloudflare Workers Static Assets
+engines/fluid/      SPH water engine: own Makefile, tests and notes
+engines/circles/    circle engine pe: own CMake, check.sh and notes
+shared/             demo.h (the interface), demo_kit.h, rng.h, results.h
+demos/<name>/       one demo: solver or adapter, test.c, demo.mk, README
+native/viewer.c     raylib viewer that draws any demo
+web/                the page: HTML, CSS, ES modules, WebGL2, _headers
+web/js/worker.js    the module in a Web Worker (remote.js: the page side)
+tests/replays/      recorded circles input with the expected state hash
+tests/screenshots/  stored images for the screenshot tests
+tools/              interface test, benchmarks, site builder, server,
+                    smoke and screenshot tests
+results/            test results as JSON, read by the page
+docs/               the spec, plan v2, and the README's cards and pictures
+.github/workflows/  build, test and deploy
+wrangler.jsonc      Cloudflare Workers Static Assets
 ```
 
 </details>
