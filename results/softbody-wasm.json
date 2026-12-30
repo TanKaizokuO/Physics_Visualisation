@@ -1,0 +1,12 @@
+{
+  "demo": "softbody",
+  "build": "wasm",
+  "commit": "fc3433e",
+  "checks": [
+    {"name": "Slow squeeze: measured P A against nRT, worst of the checkpoints", "measured": 99.814996969041601, "reference": 99.959739685058594, "error": 0.0014480101336100978, "tolerance": 0.02, "unit": "J", "pass": true, "headline": true},
+    {"name": "Momentum through a collision of two blobs, gravity off (error = change / start)", "measured": 0.82017336615344139, "reference": 0.82017327697872311, "error": 2.9503841240835579e-07, "tolerance": 0.001, "unit": "kg m/s", "pass": true, "headline": false},
+    {"name": "Free blob at rest: area vs predicted equilibrium, p 70 N/m, k 1500 N/m", "measured": 0.99896305799484253, "reference": 0.99892755608499428, "error": 3.554002453129338e-05, "tolerance": 0.0050000000000000001, "unit": "m^2", "pass": true, "headline": false},
+    {"name": "Free blob at rest: area vs predicted equilibrium, p 250 N/m, k 600 N/m", "measured": 2.4459640979766846, "reference": 2.4448220789969382, "error": 0.00046711741911908993, "tolerance": 0.0050000000000000001, "unit": "m^2", "pass": true, "headline": false},
+    {"name": "No circle leaves its ring: crossings, inversions, intruders in 45 s of three scenes", "measured": 0, "reference": 0, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false}
+  ]
+}
