@@ -65,6 +65,8 @@ water_VARIANTS := low medium high
 water_VARIANT_FLAGS_low := -DFLUID_LEVEL=0
 water_VARIANT_FLAGS_medium := -DFLUID_LEVEL=1
 water_VARIANT_FLAGS_high := -DFLUID_LEVEL=2
+# Optional: extra WebAssembly link flags for one variant (water-high-mt uses -pthread -sPTHREAD_POOL_SIZE=3)
+water_VARIANT_LDFLAGS_WEB_high-mt := -pthread -sPTHREAD_POOL_SIZE=3
 # Fixed WebAssembly memory in MB (MEM-1); must hold the whole state
 water_MEMORY_MB := 32
 ```

@@ -539,7 +539,7 @@ A still image shows until the first frame is ready. CI fails if a size limit is 
 - **HST-4.** Go live only if every test passed on that commit.
 - **HST-5.** Put a content hash in the name of each script and WebAssembly file, and let browsers cache those for a year. The HTML must always be checked for updates.
 - **HST-6.** Set a content security policy that allows only this site, plus `'wasm-unsafe-eval'`, which WebAssembly needs.
-- **HST-7.** Do not add the cross-origin isolation headers (COOP and COEP) yet. Only threads need them.
+- **HST-7.** The site sends the cross-origin isolation headers (`Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`) from `web/_headers`, because the `water-high-mt` variant uses WebAssembly threads (decided 30 December 2026, plan v2 B4). Everything the page loads must come from the same origin; the page uses the threaded variant only when `crossOriginIsolated` is true.
 - **HST-8.** Keep the Cloudflare token as a GitHub secret, limited to this project's deployments.
 - **HST-9.** Test a rollback once before launch.
 
