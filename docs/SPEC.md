@@ -601,7 +601,7 @@ The tolerances below are starting targets. If a correct method cannot meet one, 
 - The 2D wave equation on a 512 × 288 grid, stepped with the standard second-order scheme.
 - Wave speed is 0.5 cells per step. The stability limit is 1/√2, about 0.707.
 - Six steps per frame, so a wave crosses the tank in just under 3 seconds.
-- A 24-cell band at the edges absorbs waves, so the tank seems endless. Walls inside the tank reflect.
+- The edges absorb waves with a first-order Mur boundary, so the tank seems endless; the 24 cells next to them are plain water hidden from view. (A damped sponge band was tried first and reflected more than it absorbed.) Waves meeting an edge at 45° still come back with about 17% of their height. Walls inside the tank reflect.
 - Wavelengths below 12 cells are not allowed. At 12 cells the grid makes waves travel up to 0.9% too slowly.
 
 **Scenes:** open water, two slits, one slit, two sources, a curved mirror.
@@ -629,6 +629,8 @@ Both bands fit inside the tank, clear of the absorbing edges.
 | Wave speed along the grid | Set speed | 1% |
 | Energy in a closed tank with no damping | Constant | 0.5% |
 | Wave reflected by the absorbing edge | None | Under 2% of the incoming height |
+
+*Note (30 December 2026, first test run):* the band positions are checked against the path difference counted in the grid's own wavelengths (the phase along each path from the scheme's exact dispersion relation, by stationary phase), not the continuum formula above. Waves leaving the slits at an angle are slightly longer on the grid than along it, which puts the bands 4.3% and 3.6% further out than the formula: 51.4 and 108.0 cells instead of 49.2 and 104.2. Against the formula, band 1 sat at the 5% limit or past it on one side because of the grid, not the solver; the 12-cell wave-speed check already uses the exact dispersion relation for the same reason. The test still prints the error against the formula. The tolerance stays 5%. The absorbing edge is a first-order Mur boundary with the 24-cell band left as plain, hidden water: a damping band reflected more than it absorbed (it failed the 2% check), and Higdon's second-order boundary was unstable next to walls. See `demos/ripple/README.md`.
 
 **Headline result:** measured band position against the exact one.
 

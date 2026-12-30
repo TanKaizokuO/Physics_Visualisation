@@ -105,7 +105,9 @@ parameter, on the same curve.
   half disc turns about the centre of its flat face, so in the total
   internal reflection scene the light keeps entering the curved side square
   on while the angle at the flat face changes. Tools run once per
-  `demo_advance` (IF-2).
+  `demo_advance` (IF-2). The *Reset* action puts the scene back as it was
+  loaded but leaves the clock running, since `sim_time` counts from
+  `demo_init` (`shared/demo.h`).
 
 ## Scenes
 

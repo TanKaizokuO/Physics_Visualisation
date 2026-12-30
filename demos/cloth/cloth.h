@@ -69,7 +69,7 @@ typedef struct ClothLink {
     float    rest;       /* m                                                    */
     float    compliance; /* m/N                                                  */
     float    breakForce; /* N; 0 = never breaks by force                         */
-    float    lambdaSum;  /* sum of lambda over the substeps of this step         */
+    double   lambdaSum;  /* sum of lambda over the substeps of this step         */
     float    force;      /* N: mean force over the last step, tension positive   */
 } ClothLink;
 
@@ -80,9 +80,9 @@ typedef struct ClothTri {
 } ClothTri;
 
 typedef struct ClothDisc {
-    float x, y, vx, vy;
-    float px, py;        /* position at the start of the substep                */
-    float lastX, lastY;  /* position at the start of the step, for blending     */
+    double x, y, vx, vy; /* double, like the nodes: see the note on Nodes below  */
+    double px, py;       /* position at the start of the substep                */
+    double lastX, lastY; /* position at the start of the step, for blending     */
     float r, invMass;
     float tint;          /* MATERIAL palette value                              */
     int   alive;
@@ -104,11 +104,16 @@ typedef struct Cloth {
     int    threadsBroken;/* threads broken by force or cut since the reset       */
     float  peakRatio;    /* largest force / breakForce over live threads, last step */
 
-    /* Nodes */
-    float   x[CLOTH_MAX_NODES], y[CLOTH_MAX_NODES];
-    float   vx[CLOTH_MAX_NODES], vy[CLOTH_MAX_NODES];
-    float   px[CLOTH_MAX_NODES], py[CLOTH_MAX_NODES];       /* start of substep */
-    float   lastX[CLOTH_MAX_NODES], lastY[CLOTH_MAX_NODES]; /* start of step    */
+    /* Nodes. Positions and velocities are doubles. A substep of 1/960 s moves
+     * a node resting under gravity by g h^2 = 11 micrometres, and the force a
+     * link reports, lambda / h^2, comes from corrections of that size. In
+     * floats a position near 10 m is stored to 1 micrometre (2 near 30 m), so
+     * the reported forces would be off by several per cent and threads would
+     * break early. Doubles make that rounding negligible. */
+    double  x[CLOTH_MAX_NODES], y[CLOTH_MAX_NODES];
+    double  vx[CLOTH_MAX_NODES], vy[CLOTH_MAX_NODES];
+    double  px[CLOTH_MAX_NODES], py[CLOTH_MAX_NODES];       /* start of substep */
+    double  lastX[CLOTH_MAX_NODES], lastY[CLOTH_MAX_NODES]; /* start of step    */
     float   invMass[CLOTH_MAX_NODES];                       /* 0 while pinned   */
     float   fx[CLOTH_MAX_NODES], fy[CLOTH_MAX_NODES];       /* extra force, N   */
     float   windX[CLOTH_MAX_NODES], windY[CLOTH_MAX_NODES]; /* scratch          */
@@ -122,7 +127,7 @@ typedef struct Cloth {
     /* Grab: one node moved by hand. It is kinematic while held. */
     int   grab;          /* node index, or -1                                    */
     float grabGoalX, grabGoalY; /* where the hand is                            */
-    float grabX, grabY;  /* where the node is driven to this step                */
+    double grabX, grabY; /* where the node is driven to this step                */
     float grabMaxSpeed;  /* m/s: the node follows the hand no faster than this   */
     float grabSavedInvMass;
 } Cloth;

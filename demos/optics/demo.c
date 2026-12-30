@@ -581,7 +581,11 @@ float demo_get_param(int id) { return demo_kit_param_get(g_param, P_COUNT, id); 
 
 void demo_action(int id)
 {
-    if (id == 0 && g.ready) demo_init(g.seed, g.scene); /* Reset */
+    if (id == 0 && g.ready) { /* Reset: the scene as loaded, but the clock runs on */
+        const double t = g.sim_time; /* sim_time counts from demo_init only (demo.h) */
+        demo_init(g.seed, g.scene);
+        g.sim_time = t;
+    }
 }
 
 const DemoFrame *demo_frame(void)

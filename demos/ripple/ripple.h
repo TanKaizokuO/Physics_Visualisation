@@ -19,18 +19,18 @@
 
 #define RIPPLE_NX      512
 #define RIPPLE_NY      288
-#define RIPPLE_BAND    24   /* absorbing band at every edge, cells          */
+#define RIPPLE_BAND    24   /* margin hidden from view at every edge, cells */
 #define RIPPLE_COURANT 0.5  /* c dt / dx                                     */
 
 enum {
-    RIPPLE_EDGES_OPEN   = 0, /* sponge band plus a Mur boundary: waves leave */
-    RIPPLE_EDGES_CLOSED = 1  /* edge cells held at 0, no sponge: a closed box */
+    RIPPLE_EDGES_OPEN   = 0, /* Mur absorbing boundary: waves leave          */
+    RIPPLE_EDGES_CLOSED = 1  /* edge cells held at 0: a closed box           */
 };
 
 /* Flat water, no walls, no damping. */
 void ripple_reset(int edges);
 
-/* Damping everywhere, as sigma = beta * dt per step (added to the sponge). */
+/* Damping everywhere, as sigma = beta * dt per step. */
 void ripple_set_damping(double sigma);
 
 /* One leapfrog step: u^{n+1} from u^n and u^{n-1}. */

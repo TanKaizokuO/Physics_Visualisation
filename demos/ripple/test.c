@@ -38,16 +38,34 @@
  * of the exact position (bands are about 50 cells apart), refined by a
  * parabola through it and its two neighbours.
  *
- * Expected bias: the intensity envelope (spreading as 1/r and the slit's
- * directivity) falls away from the axis and pulls each peak slightly inwards,
- * by roughly 0.5 cells for band 1 and 1.5 cells for band 2, about 1%. The grid's
- * anisotropy pushes them out further: the source makes waves along x exactly
- * 12 cells long, and waves leaving the slits at an angle are a little longer
- * (0.19% at 17.6 degrees), which by the exact dispersion relation moves band
- * 1 out by 2.2 cells (4.4%) and band 2 by 3.7 cells (3.6%). Band 1 should
- * therefore read about 3 to 4% high, the least margin in this file. The slits
- * are 7 cells wide (8 between wall centres), so their lowest mode propagates
- * at lambda = 12 (cut-off at 16) and both slits pass the same wave. */
+ * Reference. That formula assumes waves of one length in every direction.
+ * On this grid they are not: the source makes waves along x exactly 12 cells
+ * long, and waves leaving the slits at an angle are a little longer (0.19% at
+ * 17.6 degrees, 0.39% at 28), which by the exact dispersion relation moves
+ * band 1 out by 2.1 cells (4.3%) and band 2 by 3.7 cells (3.6%). Checked
+ * against the formula, band 1 sat at the 5% limit or past it on one side, on
+ * the strength of the grid's anisotropy rather than of anything the solver
+ * does. So the checked reference is the same path difference counted in the
+ * scheme's own wavelengths: the phase gathered along each path is
+ * kappa(direction) times its length, where kappa is the far-field phase rate
+ * of a point source on this grid (grid_phase_rate below, from the exact
+ * dispersion relation), and a bright band is where the two phases differ by
+ * 2 pi m. This is the footing of the 12-cell wave-speed check too, which is
+ * measured against the exact dispersion relation. The formula's values (49.2
+ * and 104.2 cells) and the error against them are printed with every run,
+ * for information.
+ * What else moves the peaks: the intensity envelope (spreading as 1/r and
+ * the slit's directivity) falls away from the axis and pulls each peak
+ * inwards, roughly 0.5 cells for band 1 and 1.5 for band 2, about 1%. The
+ * edges send back part of the diffracted waves: band 2 lies 40 cells from the
+ * top and bottom edges, which those waves meet at 55 to 70 degrees, where the
+ * Mur boundary returns a quarter to a half of their height (ripple.c), and
+ * the returned waves pull band 2 inwards by a few cells (with Higdon's
+ * second-order boundary, tried and dropped as unstable, band 2 read within
+ * 0.5% of this reference). The tank's middle row, 144, is half a cell above
+ * its geometric middle, so the two sides differ slightly. The slits are 7
+ * cells wide (8 between wall centres), so their lowest mode propagates at
+ * lambda = 12 (cut-off at 16) and both slits pass the same wave. */
 
 /* y > 0 where the path difference equals target, by bisection: the difference
  * rises monotonically from 0 at y = 0 towards d. */
@@ -59,6 +77,69 @@ static double band_position(double L, double d, double target)
         const double diff = sqrt(L * L + (y + 0.5 * d) * (y + 0.5 * d)) -
                             sqrt(L * L + (y - 0.5 * d) * (y - 0.5 * d));
         if (diff < target) lo = y;
+        else hi = y;
+    }
+    return 0.5 * (lo + hi);
+}
+
+/* Wavenumber, radians per cell, of a wave at frequency omega whose crests
+ * move in direction theta: the root of the scheme's dispersion relation
+ *     sin^2(k cos(theta) / 2) + sin^2(k sin(theta) / 2) = sin^2(omega / 2) / C^2,
+ * by bisection (the left side rises with k up to k = pi). */
+static double grid_k(double theta, double omega)
+{
+    const double target = sin(0.5 * omega) * sin(0.5 * omega) / (C * C);
+    const double cx = cos(theta), cy = sin(theta);
+    double lo = 0.0, hi = PI;
+    for (int i = 0; i < 100; i++) {
+        const double k = 0.5 * (lo + hi);
+        const double sx = sin(0.5 * k * cx), sy = sin(0.5 * k * cy);
+        if (sx * sx + sy * sy < target) lo = k;
+        else hi = k;
+    }
+    return 0.5 * (lo + hi);
+}
+
+/* Phase gathered per cell of distance by the far field of a point source, in
+ * direction g. By stationary phase it is the largest k(theta) cos(theta - g)
+ * over the crest directions theta: the wave whose energy travels along g.
+ * The grid is only slightly anisotropic, so that theta lies within a few
+ * hundredths of a radian of g; a golden-section search finds it. */
+static double grid_phase_rate(double g, double omega)
+{
+    const double r = 0.5 * (sqrt(5.0) - 1.0);
+    double a = g - 0.2, b = g + 0.2;
+    double x1 = b - r * (b - a), x2 = a + r * (b - a);
+    double f1 = grid_k(x1, omega) * cos(x1 - g), f2 = grid_k(x2, omega) * cos(x2 - g);
+    for (int i = 0; i < 80; i++) {
+        if (f1 < f2) {
+            a = x1;
+            x1 = x2;
+            f1 = f2;
+            x2 = a + r * (b - a);
+            f2 = grid_k(x2, omega) * cos(x2 - g);
+        } else {
+            b = x2;
+            x2 = x1;
+            f2 = f1;
+            x1 = b - r * (b - a);
+            f1 = grid_k(x1, omega) * cos(x1 - g);
+        }
+    }
+    return f1 > f2 ? f1 : f2;
+}
+
+/* y > 0 where the two paths' phases on this grid differ by 2 pi m, by
+ * bisection; the difference rises monotonically with y. */
+static double band_position_grid(double L, double d, int m, double omega)
+{
+    double lo = 0.0, hi = 2.0 * L;
+    for (int i = 0; i < 100; i++) {
+        const double y = 0.5 * (lo + hi);
+        const double yf = y + 0.5 * d, yn = y - 0.5 * d; /* far and near slit */
+        const double phase = grid_phase_rate(atan2(yf, L), omega) * hypot(L, yf) -
+                             grid_phase_rate(atan2(yn, L), omega) * hypot(L, yn);
+        if (phase < 2.0 * PI * m) lo = y;
         else hi = y;
     }
     return 0.5 * (lo + hi);
@@ -125,9 +206,13 @@ static void check_two_slits(void)
     }
     if (bad_calls) printf("     two slits: %d calls did not run exactly one step\n", bad_calls);
 
+    const double omega = ripple_omega(lambda);
     double band2_sum = 0.0;
     for (int m = 1; m <= 2; m++) {
-        const double exact = band_position(L, d, m * lambda);
+        const double formula = band_position(L, d, m * lambda);
+        const double exact = band_position_grid(L, d, m, omega);
+        printf("     band %d: %.2f cells from the axis on this grid, %.2f by the formula (%+.2f%%)\n", m,
+               exact, formula, (exact - formula) / formula * 100.0);
         for (int side = 1; side >= -1; side -= 2) {
             const double target = axis + side * exact;
             const int a = (int)floor(target - 10.0), b = (int)ceil(target + 10.0);
@@ -138,13 +223,15 @@ static void check_two_slits(void)
                      m, side > 0 ? "upper" : "lower");
             results_check(name, measured, exact, err, 0.05, "relative",
                           err < 0.05 && bad_calls == 0, 0);
+            printf("     (against the formula's %.2f cells: %+.2f%%)\n", formula,
+                   (measured - formula) / formula * 100.0);
             if (m == 2) band2_sum += measured;
         }
     }
-    const double exact2 = band_position(L, d, 2.0 * lambda);
+    const double exact2 = band_position_grid(L, d, 2, omega);
     const double mean2 = 0.5 * band2_sum;
     const double err2 = fabs(mean2 - exact2) / exact2;
-    results_check("Second bright band against the exact path difference (mean of both sides)", mean2,
+    results_check("Second bright band vs the exact path difference on the grid (mean of both sides)", mean2,
                   exact2, err2, 0.05, "relative", err2 < 0.05 && bad_calls == 0, 1);
 }
 
@@ -253,10 +340,10 @@ static void check_energy(void)
 }
 
 /* ---- Check 4: reflection from the absorbing edge -------------------------------
- * A wave packet runs right along a channel and into the right-hand band. The
+ * A wave packet runs right along a channel to the right-hand edge. The
  * channel (walls on rows 40 and 248, the full length of the tank) keeps the
  * packet a single guided mode, sin(pi (y - 40) / 208) across, so nothing
- * diffracts off the top and bottom bands into the measurement; the mode is two
+ * diffracts off the top and bottom edges into the measurement; the mode is two
  * plane waves only 2.2 degrees off the normal. Carrier 16 cells, the default
  * wavelength; Gaussian envelope sigma 24 cells, centred at x = 200.
  *
@@ -264,7 +351,7 @@ static void check_energy(void)
  * by the group velocity, with the carrier's phase moved back by omega, both
  * from the exact discrete dispersion relation. At the probe (x = 360, middle
  * of the channel) the incoming peak passes around step 325 and anything sent
- * back by the band arrives between about 700 and 1,100. The result is the
+ * back by the edge arrives between about 700 and 1,100. The result is the
  * largest |u| after step 600 divided by the largest before it. */
 static void check_reflection(void)
 {

@@ -4,8 +4,8 @@
  * applied once per demo_advance (IF-2), fixed steps through demo_kit_advance.
  *
  * The world is the grid itself, one unit per cell (x 0..512, y 0..288). The
- * frame's view leaves out the 24-cell absorbing band, where waves fade away,
- * so the tank seems endless (SPEC 10.2).
+ * frame's view leaves out a 24-cell band at every edge, so the open edges,
+ * where waves leave through a Mur boundary, are out of sight (SPEC 10.2).
  */
 #include <math.h>
 #include <stdint.h>
@@ -65,12 +65,13 @@ static const char INFO[] =
     "interfere.\","
     "\"hint\":\"Tap the water to make a drop\","
     "\"about\":\"The wave equation on a 512 by 288 grid, stepped with the standard second-order "
-    "leapfrog scheme at half a cell per step, six steps per frame. A 24-cell band at every edge "
-    "damps the waves gradually and a Mur boundary lets the rest out, so the tank seems endless; "
-    "walls hold the water at zero and reflect. Sources are driven at the frequency whose wavelength "
+    "leapfrog scheme at half a cell per step, six steps per frame. A Mur boundary at the edges, "
+    "kept out of view, lets waves out, so the tank seems endless; walls hold the water at zero "
+    "and reflect. Sources are driven at the frequency whose wavelength "
     "on the grid is exactly the one chosen. The test checks the two-slit bands against the exact "
-    "path difference, the wave speed, energy in a closed tank and reflection from the edges. "
-    "Limits: no wavelengths under 12 cells, where the grid would slow waves by about 1%.\","
+    "path difference in the grid's own wavelengths, the wave speed, energy in a closed tank and "
+    "reflection from the edges. Limits: no wavelengths under 12 cells, where the grid would slow "
+    "waves by about 1%; waves that meet an edge at a steep angle are partly reflected.\","
     "\"world\":{\"x0\":0,\"y0\":0,\"x1\":512,\"y1\":288},"
     "\"scenes\":[{\"id\":0,\"name\":\"Two slits\"},{\"id\":1,\"name\":\"Open water\"},"
     "{\"id\":2,\"name\":\"One slit\"},{\"id\":3,\"name\":\"Two sources\"},"

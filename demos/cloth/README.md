@@ -29,12 +29,18 @@ The interface and the page are the same either way.
 ## Method
 
 Nodes have mass `m = 0.015 kg` (0.24 kg/m² over a 0.25 m cell); pinned nodes have inverse mass
-0. Every 1/60 s step is split into `n = 16` substeps of `h = 1/960 s`
+0. Positions and velocities are doubles: a resting node moves by `g h² ≈ 11 µm` per substep and a
+link's force comes from corrections of that size, while a float stores a position near 10 m only to
+about 1 µm, which made the reported forces several per cent wrong (the tension check failed by 7%)
+and threads break early. Every 1/60 s step is split into `n = 16` substeps of `h = 1/960 s`
 (Macklin et al., "Small Steps in Physics Simulation", SCA 2019).
 Each substep:
 
-1. **Predict.** `v += h (f/m - g ŷ)`, then drag towards the wind, implicitly so it is stable for
-   any drag: `v = (v + c h w) / (1 + c h)` with `c = 0.8 /s`. Then `p_prev = x`, `x += h v`.
+1. **Predict.** First drag towards the wind, implicitly so it is stable for any drag:
+   `v = (v + c h w) / (1 + c h)` with `c = 0.8 /s`. Then `v += h (f/m - g ŷ)`, `p_prev = x`,
+   `x += h v`. Drag goes first so it acts only on the velocity a node already has: a node at rest
+   gains exactly `g h`, so the forces the links report at rest are exactly the weights they hold,
+   whatever the drag (with drag after gravity they read low by `1 / (1 + c h)`).
 2. **Project every link once** (one Gauss-Seidel pass). For a link between nodes a and b with
    rest length `L`, compliance `α` (m/N) and inverse masses `w_a`, `w_b`:
 

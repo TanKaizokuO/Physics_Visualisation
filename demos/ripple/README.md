@@ -13,7 +13,8 @@ Waves on a grid that spread from a tap, pass through slits and make bands (SPEC 
 ## Scenes and controls
 
 The world is the grid, one unit per cell: x from 0 to 512, y from 0 to 288. The frame's view
-leaves out the 24-cell absorbing band, so the tank seems endless.
+leaves out a 24-cell band at every edge, so the open edges are out of sight and the tank seems
+endless.
 
 | Scene | Layout |
 |---|---|
@@ -48,7 +49,7 @@ The standard second-order leapfrog scheme, with the damping term centred too:
 (1 + s) u⁺ = 2u − (1 − s) u⁻ + C² (u_E + u_W + u_N + u_S − 4u),     C = c dt/dx = 0.5
 ```
 
-where s = β dt is the damping per step (sponge plus slider). It is stable for C ≤ 1/√2 ≈ 0.707.
+where s = β dt is the damping per step (the damping slider). It is stable for C ≤ 1/√2 ≈ 0.707.
 The new value overwrites u⁻ in place, so the tank needs three float grids in all: two time levels
 and the walls (1.7 MB, static).
 
@@ -68,12 +69,27 @@ exactly, up to rounding. E ≥ 0 exactly when C² ≤ ½, the same condition as 
 of squared heights and slopes is not conserved by the scheme and drifts by itself.
 
 **Open edges.** A first-order Mur boundary on the outermost cells,
-u⁺[0] = u[1] + (C − 1)/(C + 1) (u⁺[1] − u[0]), passes waves at normal incidence; it returns about
-(1 − C²) k²/16 of the height (0.7% at 16 cells, 1.3% at 12) and more at oblique incidence,
-(cos θ − 1)/(cos θ + 1), 17% at 45°. In front of it a 24-cell sponge, s = 0.1 depth³ (depth 0 at
-the inner edge of the band, 1 at the grid edge), damps whatever crosses the band and comes back by
-exp(−2.4 / cos θ): 0.09 at normal incidence, 0.03 at 45°. Starting the sponge as a cube keeps its
-own reflection, from the change in damping, at about s‴/(16 k³ ω): 0.02% at 16 cells, 0.9% at 40.
+u⁺[0] = u[1] + (C − 1)/(C + 1) (u⁺[1] − u[0]), the averaged form of the one-way equation
+u_t + c u_n = 0. Putting a discrete plane wave into it gives the scheme's exact reflection: at
+normal incidence 1.3% of the height at 12 cells, 0.7% at 16 and 0.1% at 40; at an angle θ it
+returns about (cos θ − 1)/(cos θ + 1), 7% at 30°, 17% at 45° and 33% at 60°. The 24-cell band in
+front of it is plain water, hidden from view, so the corners (each the mean of its two
+neighbours) and waves running along an edge stay out of sight. Sources leave the edge cells alone.
+
+Two ways of absorbing oblique waves better were built, measured and dropped (details in
+`ripple.c`):
+
+- **A damping band** (s = 0.1 depth³, the first version). The Mur cells then sit in damped water,
+  which they are not made for, and the damping's own gradient reflects long waves. Together they
+  failed the 2% reflection check at 16 cells and returned far more of 40-cell waves. Any damping
+  profile that fits in 24 cells reflects long waves this way.
+- **Higdon's second-order boundary** (two one-way factors, at 0° and 60°), which returns well under
+  1% at normal incidence and at most 3% up to 60°. Its double root at zero frequency let flat
+  offsets grow: a drop released near an edge left offsets several times its height, and in a long
+  run with random drops and walls a pocket of water walled off against an edge grew without bound.
+
+A perfectly matched layer in the band would absorb oblique and long waves alike; it is not written
+yet.
 
 **Walls** are cells held at height 0 after every step; with a 5-point stencil even a one-cell wall
 passes nothing, so walls reflect fully, with a change of sign.
@@ -102,19 +118,24 @@ three periods (raised cosine), so switching them adds no burst of short waves.
 
 | Check | Reference | Tolerance | How it is measured |
 |---|---|---|---|
-| **Bright bands 1 and 2, both sides (headline: band 2, mean of both sides)** | √(L² + (y + d/2)²) − √(L² + (y − d/2)²) = mλ, solved by bisection in the test: 49.2 and 104.2 cells | 5% | The demo's own Two slits scene through the interface, with λ = 12, d = 64 and 7-cell slits. Mean of h² over 60 periods after 2,400 steps of settling, along the line L = 256 cells behind the middle of the barrier (x = 448.5, averaging columns 448 and 449). Each peak: highest sample within 10 cells of the exact position, refined by a parabola. |
+| **Bright bands 1 and 2, both sides (headline: band 2, mean of both sides)** | The path difference counted in the grid's own wavelengths: the phase along each path is κ(direction) × length, κ being the far-field phase rate of a point source from the scheme's exact dispersion relation (stationary phase), and a band is where the phases differ by 2πm. Solved by bisection in the test: 51.4 and 108.0 cells | 5% | The demo's own Two slits scene through the interface, with λ = 12, d = 64 and 7-cell slits. Mean of h² over 60 periods after 2,400 steps of settling, along the line L = 256 cells behind the middle of the barrier (x = 448.5, averaging columns 448 and 449). Each peak: highest sample within 10 cells of the reference position, refined by a parabola. The continuum formula √(L² + (y + d/2)²) − √(L² + (y − d/2)²) = mλ (49.2 and 104.2 cells, SPEC 10.2) and the error against it are printed with every run, for information. |
 | Wave speed, 48.7 cells | The set speed, 0.5 cells per step | 1% | A long wavelength, where the grid's dispersion is 0.05%. The exact standing mode sin(kx x) sin(ky y) of a closed tank (kx = 21π/511, ky = π/287) oscillates at ω; its amplitude (the field projected onto the mode) is timed by zero crossings over about 30 periods, and speed = ω/\|k\|. |
 | Wave speed, 12.0 cells | The scheme's exact dispersion relation | 1% | The same with kx = 85π/511. This checks the solver at the shortest allowed wavelength, where the scheme itself is 0.86% slow. |
 | Energy, closed tank | Constant | 0.5% | Two drops in a closed tank (edges held at 0), no damping, 3,600 steps (10 s); worst \|E − E₀\|/E₀ of the conserved discrete energy above. |
-| Reflection at the edge | None | under 2% of the incoming height | A 16-cell wave packet (Gaussian envelope, σ = 24 cells) started moving right along a channel between walls on rows 40 and 248. The channel keeps it one guided mode, 2.2° off the normal, so nothing diffracts off the top and bottom bands into the probe. Largest \|u\| at the probe (x = 360) after step 600, over the largest before it. |
+| Reflection at the edge | None | under 2% of the incoming height | A 16-cell wave packet (Gaussian envelope, σ = 24 cells) started moving right along a channel between walls on rows 40 and 248. The channel keeps it one guided mode, 2.2° off the normal, so nothing diffracts off the top and bottom edges into the probe. Largest \|u\| at the probe (x = 360) after step 600, over the largest before it. |
 
-Expected sizes, from the analysis above: the envelope pulls each band about 1% towards the axis,
-the reflection should be near 0.1%, and the energy should move only by float rounding. The grid's
-anisotropy pushes the bands the other way: the source is tuned so waves along x are exactly 12
-cells long, and waves leaving the slits at an angle are slightly longer (0.19% at 17.6°, 0.39% at
-28°). The exact dispersion relation puts the bands 2.2 cells (4.4%) and 3.7 cells (3.6%) further
-out than the formula, so band 1 should read about 3 to 4% high: inside the 5% tolerance, but with
-the least margin of any check here.
+**Why the band reference counts the grid's wavelengths.** The source is tuned so waves along x
+are exactly 12 cells long, but waves leaving the slits at an angle are slightly longer on this grid
+(0.19% at 17.6°, 0.39% at 28°). The exact dispersion relation therefore puts the bands 2.1 cells
+(4.3%) and 3.7 cells (3.6%) further out than the continuum formula. Checked against the formula,
+band 1 sat at the 5% limit, or past it on one side, because of the grid's anisotropy rather than
+anything the solver does. The wave-speed check at 12 cells already uses the exact dispersion
+relation for the same reason. What still moves the measured peaks: the intensity envelope pulls
+each band about 1% towards the axis, and the edges send back part of the diffracted waves. Band 2
+lies 40 cells from the top and bottom edges, which those waves meet at 55° to 70°, where the Mur
+boundary returns a quarter to a half of their height; that pulls band 2 inwards by a few cells,
+the largest error left in these checks. The reflection check at normal incidence should read near
+0.7%, and the energy should move only by float rounding.
 
 Results are written by `make test` and `make test-web` to `results/ripple-native.json` and
 `results/ripple-wasm.json`; the page reads the headline from there. No measured number is typed
@@ -125,9 +146,10 @@ into this file.
 - The grid is fixed at 512 × 288 cells and the wave speed at half a cell per step.
 - No wavelengths under 12 cells. Even there, waves along the axes are 0.86% slow and along the
   diagonals 0.30% slow, so the grid is slightly anisotropic.
-- The absorbing edge is tested only at normal incidence and 16 cells. By the estimates above it
-  returns about 1% of 40-cell waves and up to about 0.6% at 45°; long waves at steep angles fare
-  worst, since the band is only 24 cells deep.
+- The open edges absorb well only near normal incidence (above): waves that meet an edge at 45°
+  come back with about a sixth of their height, at 60° a third, and grazing waves barely leave.
+  The check tests normal incidence at 16 cells only. A perfectly matched layer in the hidden band
+  would fix this; the damping band and Higdon's boundary that were tried are described above.
 - Walls are whole cells, so the mirror is a staircase parabola, and they hold the water at zero
   (a fixed end) rather than at zero slope. Fringe positions do not depend on that, but a slit
   narrower than about half a wavelength between wall centres stops passing a travelling wave.

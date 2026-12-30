@@ -25,9 +25,10 @@ enum { TOOL_DROP, TOOL_DRAW, TOOL_ERASE, TOOL_COUNT };
 /* Metrics, in the order of demo_info's "metrics". */
 enum { M_FREQUENCY, M_PHYSICS, M_STEPS, M_COUNT };
 
-/* Layout. The plane-wave source sits 16 cells inside the left band; the slit
- * barrier leaves L = 256 cells to the screen line of the two-slit check
- * (barrier middle at 192.5, screen at 448.5) and 39 cells more to the band. */
+/* Layout. The plane-wave source sits 16 cells inside the hidden left band;
+ * the slit barrier leaves L = 256 cells to the screen line of the two-slit
+ * check (barrier middle at 192.5, screen at 448.5) and 39 cells more to the
+ * band. */
 #define SCENE_CENTRE_Y   144 /* the tank's middle row: slits are symmetric about it */
 #define SCENE_SOURCE_X   40  /* column driven by the plane-wave source               */
 #define SCENE_BARRIER_X  192 /* first column of the slit barrier                     */

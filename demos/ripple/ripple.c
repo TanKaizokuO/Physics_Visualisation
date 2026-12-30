@@ -4,7 +4,7 @@
  * and space), with the damping term centred too:
  *     (1 + s) u+ = 2 u - (1 - s) u- + C^2 L u,     L u = uE + uW + uN + uS - 4u,
  * where u+, u, u- are the heights at steps n+1, n, n-1, C = c dt/dx = 0.5 and
- * s = beta dt is the damping per step (the sponge plus the damping slider).
+ * s = beta dt is the damping per step (the damping slider).
  * With s = 0 this is the textbook scheme; for s >= 0 it stays stable up to
  * the same limit C <= 1/sqrt 2. u+ overwrites u- in place: each cell's new
  * value needs only its own old value from that grid.
@@ -19,20 +19,34 @@
  * and slopes is not conserved by the scheme and would drift by itself.
  *
  * Open edges. Waves must leave the tank without coming back (SPEC 10.2 asks
- * for under 2% of the incoming height). Two parts:
- *  1. A first-order Mur boundary on the outermost cells,
- *        u+[0] = u[1] + (C - 1)/(C + 1) (u+[1] - u[0]),
- *     which lets a wave at normal incidence pass out. Its own reflection is
- *     about (1 - C^2) k^2 / 16 (0.7% at 16 cells, 1.3% at 12), but it grows
- *     at oblique incidence: (cos t - 1)/(cos t + 1), 17% at 45 degrees.
- *  2. A sponge over the 24-cell band in front of it: s = 0.1 depth^3, depth
- *     going from 0 at the inner edge of the band to 1 at the grid edge. A wave
- *     crossing the band and coming back loses a factor exp(-24 * 0.1 / cos t),
- *     0.09 at normal incidence and 0.03 at 45 degrees, which squashes what the
- *     Mur boundary returns. The cubic start keeps the sponge's own reflection,
- *     which comes from the change in damping, small: about s'''/(16 k^3 w)
- *     for a wave of k radians per cell and w radians per step, 0.02% at
- *     16 cells and 0.9% at 40.
+ * for under 2% of the incoming height). The outermost cells follow the
+ * first-order Mur boundary,
+ *     u+[0] = u[1] + (C - 1)/(C + 1) (u+[1] - u[0]),
+ * the averaged discretisation of the one-way equation u_t + c u_n = 0, with n
+ * the outward normal. Putting a discrete plane wave into it gives the exact
+ * reflection of the scheme: at normal incidence 1.3% of the height at 12
+ * cells, 0.7% at 16 and 0.1% at 40, but 7% at 30 degrees, 17% at 45 and
+ * 33% at 60, since (cos t - 1)/(cos t + 1) of an oblique wave comes back.
+ *
+ * The 24-cell band at each edge is plain water hidden from view, so the
+ * corners (each the mean of its two neighbours) and waves running along an
+ * edge, which no local boundary absorbs, stay out of sight. Two ways of
+ * doing better at oblique angles were built and measured, and dropped:
+ *  - A damping band, s = 0.1 depth^3 (the first version). The Mur cells then
+ *    sit in damped water, which they are not made for, and the damping's own
+ *    gradient reflects long waves: together 2.8% of a 16-cell wave and 17% of
+ *    a 40-cell one came back at normal incidence, failing the check. Any
+ *    damping profile that fits in 24 cells reflects long waves this way
+ *    (12% at 40 cells even for a gentle sin^2 bump that is zero at the edge).
+ *  - Higdon's second-order boundary (two one-way factors, at 0 and 60
+ *    degrees: 0.3% at normal incidence, at most 3% up to 60 degrees). Its
+ *    double root at zero frequency let flat offsets grow: a drop released
+ *    near an edge left offsets of 2 to 18 times its height, and in a long
+ *    run with random drops and walls, a pocket of water walled off against
+ *    the bottom edge grew without bound. Mur has a single root there and
+ *    stayed bounded in the same runs.
+ * A perfectly matched layer in the band would absorb oblique and long waves
+ * alike; it is not written yet (see README, Known limits).
  *
  * Walls. A wall cell's height is forced to 0 after every step. With a
  * 5-point stencil even a 1-cell wall passes nothing through, so walls reflect
@@ -50,19 +64,13 @@
 #define C2 (RIPPLE_COURANT * RIPPLE_COURANT)
 #define PI 3.14159265358979323846
 
-#define SPONGE_MAX 0.1 /* s at the grid edge; see the notes above */
-
 static struct {
     float u[2][NC];  /* u[cur] = u^n, u[cur ^ 1] = u^{n-1}            */
     float wall[NC];  /* 1 = wall, 0 = water                            */
     int   cur;
     int   edges;     /* RIPPLE_EDGES_OPEN or RIPPLE_EDGES_CLOSED        */
-    float sponge_x[NX], sponge_y[NY]; /* s of the band, by column / row */
     float damping;   /* s everywhere                                    */
 } tank;
-
-/* Per-row factors 1/(1+s) and (1-s); scratch for ripple_step. */
-static float row_a[NX], row_b[NX];
 
 static int clampi(int v, int lo, int hi)
 {
@@ -89,15 +97,6 @@ static double clampd(double v, double lo, double hi)
     return v < lo ? lo : v > hi ? hi : v;
 }
 
-/* Depth into the band, 0 outside it, 1/24 on its innermost cell, 1 at the
- * outermost one. */
-static double band_depth(int i, int n)
-{
-    if (i < RIPPLE_BAND) return (double)(RIPPLE_BAND - i) / RIPPLE_BAND;
-    if (i >= n - RIPPLE_BAND) return (double)(i - (n - RIPPLE_BAND - 1)) / RIPPLE_BAND;
-    return 0.0;
-}
-
 void ripple_reset(int edges)
 {
     memset(tank.u, 0, sizeof tank.u);
@@ -105,15 +104,6 @@ void ripple_reset(int edges)
     tank.cur = 0;
     tank.edges = edges == RIPPLE_EDGES_CLOSED ? RIPPLE_EDGES_CLOSED : RIPPLE_EDGES_OPEN;
     tank.damping = 0.0f;
-    const int open = tank.edges == RIPPLE_EDGES_OPEN;
-    for (int x = 0; x < NX; x++) {
-        double d = band_depth(x, NX);
-        tank.sponge_x[x] = open ? (float)(SPONGE_MAX * d * d * d) : 0.0f;
-    }
-    for (int y = 0; y < NY; y++) {
-        double d = band_depth(y, NY);
-        tank.sponge_y[y] = open ? (float)(SPONGE_MAX * d * d * d) : 0.0f;
-    }
 }
 
 void ripple_set_damping(double sigma)
@@ -137,6 +127,7 @@ static void edges_open(const float *un, float *nx)
         nx[b] = un[b + NX] + k * (nx[b + NX] - un[b]);
         nx[t] = un[t - NX] + k * (nx[t - NX] - un[t]);
     }
+    /* The corners take no part in any stencil; they only fill the picture. */
     const int bl = 0, br = NX - 1, tl = (NY - 1) * NX, tr = NC - 1;
     nx[bl] = 0.5f * (nx[bl + 1] + nx[bl + NX]);
     nx[br] = 0.5f * (nx[br - 1] + nx[br + NX]);
@@ -173,25 +164,13 @@ void ripple_step(void)
     const float *restrict wall = tank.wall;
     const float c2 = (float)C2;
 
-    /* The damping of a cell is max(sponge of its column, sponge of its row)
-     * plus the global damping. Rows outside the top and bottom bands all share
-     * one table, so the divisions are done for about 50 rows, not 288. */
-    float row_s = -1.0f;
+    const float a = 1.0f / (1.0f + tank.damping), b = 1.0f - tank.damping;
     for (int y = 1; y < NY - 1; y++) {
-        const float sy = tank.sponge_y[y];
-        if (sy != row_s) {
-            row_s = sy;
-            for (int x = 0; x < NX; x++) {
-                const float s = (tank.sponge_x[x] > sy ? tank.sponge_x[x] : sy) + tank.damping;
-                row_a[x] = 1.0f / (1.0f + s);
-                row_b[x] = 1.0f - s;
-            }
-        }
         const int row = y * NX;
         for (int x = 1; x < NX - 1; x++) {
             const int i = row + x;
             const float lap = un[i - 1] + un[i + 1] + un[i - NX] + un[i + NX] - 4.0f * un[i];
-            const float v = (2.0f * un[i] - row_b[x] * nx[i] + c2 * lap) * row_a[x];
+            const float v = (2.0f * un[i] - b * nx[i] + c2 * lap) * a;
             nx[i] = v * (1.0f - wall[i]); /* a wall cell stays at 0 */
         }
     }
@@ -361,11 +340,15 @@ void ripple_barrier(int x0, int thickness, double yc, double gap, int width, int
     }
 }
 
+/* Sources leave the edge cells alone: they belong to the absorbing
+ * boundary, and forcing them would fight it. */
+#define DRIVE_KEEP 1
+
 void ripple_drive_column(int x, float value)
 {
-    if (x < 0 || x >= NX) return;
+    if (x < DRIVE_KEEP || x >= NX - DRIVE_KEEP) return;
     float *u = tank.u[tank.cur];
-    for (int y = 0; y < NY; y++) {
+    for (int y = DRIVE_KEEP; y < NY - DRIVE_KEEP; y++) {
         const int i = y * NX + x;
         u[i] += value * (1.0f - tank.wall[i]);
     }
@@ -373,7 +356,7 @@ void ripple_drive_column(int x, float value)
 
 void ripple_drive_cell(int x, int y, float value)
 {
-    if (x < 0 || x >= NX || y < 0 || y >= NY) return;
+    if (x < DRIVE_KEEP || x >= NX - DRIVE_KEEP || y < DRIVE_KEEP || y >= NY - DRIVE_KEEP) return;
     const int i = y * NX + x;
     tank.u[tank.cur][i] += value * (1.0f - tank.wall[i]);
 }

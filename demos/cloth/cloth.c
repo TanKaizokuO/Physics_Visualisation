@@ -64,7 +64,7 @@ int cloth_add_link(Cloth *c, int a, int b, int kind, float rest, float complianc
     l->kind = (uint8_t)kind;
     l->alive = 1;
     for (int k = 0; k < 4; k++) l->dep[k] = -1;
-    if (!(rest > 0.0f)) rest = hypotf(c->x[b] - c->x[a], c->y[b] - c->y[a]);
+    if (!(rest > 0.0f)) rest = (float)hypot(c->x[b] - c->x[a], c->y[b] - c->y[a]);
     l->rest = rest;
     l->compliance = compliance > 0.0f ? compliance : 0.0f;
     l->breakForce = breakForce > 0.0f ? breakForce : 0.0f;
@@ -306,11 +306,11 @@ void cloth_grab_move(Cloth *c, float x, float y)
     c->grabGoalY = clamp_to(y, CLOTH_NODE_RADIUS, c->height - CLOTH_NODE_RADIUS);
 }
 
-static void cap_speed(float *vx, float *vy)
+static void cap_speed(double *vx, double *vy)
 {
-    float v2 = *vx * *vx + *vy * *vy;
-    if (v2 > CLOTH_MAX_SPEED * CLOTH_MAX_SPEED) {
-        float f = CLOTH_MAX_SPEED / sqrtf(v2);
+    const double v2 = *vx * *vx + *vy * *vy;
+    if (v2 > (double)CLOTH_MAX_SPEED * CLOTH_MAX_SPEED) {
+        const double f = CLOTH_MAX_SPEED / sqrt(v2);
         *vx *= f;
         *vy *= f;
     }
@@ -355,22 +355,22 @@ static void collide_discs(Cloth *c, const int *near)
         ClothDisc *d = &c->disc[k];
         if (!d->alive) continue;
         if (near[k]) {
-            const float reach = d->r + CLOTH_NODE_RADIUS, reach2 = reach * reach;
+            const double reach = d->r + CLOTH_NODE_RADIUS, reach2 = reach * reach;
             for (int i = 0; i < c->nodeCount; i++) {
                 /* Pins are where the cloth is sewn to its rod or pole; discs
                  * pass in front of those, and only the cloth stops them. */
                 if (c->pinned[i]) continue;
-                float dx = c->x[i] - d->x, dy = c->y[i] - d->y;
+                const double dx = c->x[i] - d->x, dy = c->y[i] - d->y;
                 if (dx > reach || dx < -reach || dy > reach || dy < -reach) continue;
-                float d2 = dx * dx + dy * dy;
+                const double d2 = dx * dx + dy * dy;
                 if (d2 >= reach2) continue;
-                float dist = sqrtf(d2), nx = 0.0f, ny = 1.0f;
-                if (dist > 1e-6f) {
+                double dist = sqrt(d2), nx = 0.0, ny = 1.0;
+                if (dist > 1e-6) {
                     nx = dx / dist;
                     ny = dy / dist;
                 }
-                const float wi = c->invMass[i], w = wi + d->invMass;
-                const float push = (reach - dist) / w;
+                const double wi = c->invMass[i], w = wi + d->invMass;
+                const double push = (reach - dist) / w;
                 c->x[i] += nx * push * wi;
                 c->y[i] += ny * push * wi;
                 d->x -= nx * push * d->invMass;
@@ -380,15 +380,15 @@ static void collide_discs(Cloth *c, const int *near)
         for (int m = k + 1; m < CLOTH_MAX_DISCS; m++) {
             ClothDisc *e = &c->disc[m];
             if (!e->alive) continue;
-            float dx = e->x - d->x, dy = e->y - d->y, reach = d->r + e->r;
-            float d2 = dx * dx + dy * dy;
+            const double dx = e->x - d->x, dy = e->y - d->y, reach = d->r + e->r;
+            const double d2 = dx * dx + dy * dy;
             if (d2 >= reach * reach) continue;
-            float dist = sqrtf(d2), nx = 0.0f, ny = 1.0f;
-            if (dist > 1e-6f) {
+            double dist = sqrt(d2), nx = 0.0, ny = 1.0;
+            if (dist > 1e-6) {
                 nx = dx / dist;
                 ny = dy / dist;
             }
-            const float push = (reach - dist) / (d->invMass + e->invMass);
+            const double push = (reach - dist) / (d->invMass + e->invMass);
             d->x -= nx * push * d->invMass;
             d->y -= ny * push * d->invMass;
             e->x += nx * push * e->invMass;
@@ -438,7 +438,7 @@ void cloth_step(Cloth *c, float dt)
 {
     if (!(dt > 0.0f)) return;
     const int n = c->substeps < 1 ? 1 : c->substeps > 64 ? 64 : c->substeps;
-    const float h = dt / (float)n, h2 = h * h, invH = 1.0f / h, invH2 = 1.0f / h2;
+    const double h = (double)dt / n, h2 = h * h, invH = 1.0 / h, invH2 = 1.0 / h2;
     const int nodes = c->nodeCount;
 
     for (int i = 0; i < nodes; i++) {
@@ -474,12 +474,12 @@ void cloth_step(Cloth *c, float dt)
     /* The held node goes from where it is towards the hand, no faster than
      * grabMaxSpeed, spread evenly over the substeps. */
     const int g = c->grab;
-    float gx0 = 0.0f, gy0 = 0.0f;
+    double gx0 = 0.0, gy0 = 0.0;
     if (g >= 0) {
         gx0 = c->x[g];
         gy0 = c->y[g];
-        float dx = c->grabGoalX - gx0, dy = c->grabGoalY - gy0, d = sqrtf(dx * dx + dy * dy);
-        const float most = c->grabMaxSpeed * dt;
+        double dx = c->grabGoalX - gx0, dy = c->grabGoalY - gy0, d = sqrt(dx * dx + dy * dy);
+        const double most = (double)c->grabMaxSpeed * dt;
         if (d > most) {
             dx *= most / d;
             dy *= most / d;
@@ -488,23 +488,27 @@ void cloth_step(Cloth *c, float dt)
         c->grabY = gy0 + dy;
     }
 
-    const float ch = c->drag * h, keep = 1.0f / (1.0f + ch);
-    float preVx[CLOTH_MAX_DISCS] = {0}, preVy[CLOTH_MAX_DISCS] = {0};
+    const double ch = (double)c->drag * h, keep = 1.0 / (1.0 + ch);
+    double preVx[CLOTH_MAX_DISCS] = {0}, preVy[CLOTH_MAX_DISCS] = {0};
 
     for (int s = 0; s < n; s++) {
-        /* 1. Predict. Gravity and extra forces are explicit; drag towards the
-         * wind is implicit, v' = (v + c h w) / (1 + c h), so it is stable for
-         * any drag. */
+        /* 1. Predict. Drag towards the wind is implicit, v' = (v + c h w) /
+         * (1 + c h), so it is stable for any drag; then gravity and extra
+         * forces, explicitly. Drag goes first so that it acts only on the
+         * velocity a node already has: a node at rest gains exactly g h, and
+         * the forces the links report at rest are exactly the weights they
+         * hold, whatever the drag (with drag after gravity they read low by
+         * a factor 1 / (1 + c h)). */
         for (int i = 0; i < nodes; i++) {
             c->px[i] = c->x[i];
             c->py[i] = c->y[i];
-            const float im = c->invMass[i];
-            if (im == 0.0f) continue; /* pinned, or held: moved below */
-            float vx = c->vx[i] + h * c->fx[i] * im;
-            float vy = c->vy[i] + h * (c->fy[i] * im - c->gravity);
-            const float wx = windy ? c->windX[i] : 0.0f, wy = windy ? c->windY[i] : 0.0f;
-            vx = (vx + ch * wx) * keep;
-            vy = (vy + ch * wy) * keep;
+            const double im = c->invMass[i];
+            if (im == 0.0) continue; /* pinned, or held: moved below */
+            const double wx = windy ? c->windX[i] : 0.0, wy = windy ? c->windY[i] : 0.0;
+            double vx = (c->vx[i] + ch * wx) * keep;
+            double vy = (c->vy[i] + ch * wy) * keep;
+            vx += h * (c->fx[i] * im);
+            vy += h * (c->fy[i] * im - c->gravity);
             cap_speed(&vx, &vy);
             c->vx[i] = vx;
             c->vy[i] = vy;
@@ -512,7 +516,7 @@ void cloth_step(Cloth *c, float dt)
             c->y[i] += vy * h;
         }
         if (g >= 0) {
-            const float f = (float)(s + 1) / (float)n;
+            const double f = (double)(s + 1) / (double)n;
             c->x[g] = gx0 + (c->grabX - gx0) * f;
             c->y[g] = gy0 + (c->grabY - gy0) * f;
         }
@@ -535,15 +539,15 @@ void cloth_step(Cloth *c, float dt)
             ClothLink *l = &c->link[k];
             if (!l->alive) continue;
             const int a = l->a, b = l->b;
-            const float wa = c->invMass[a], wb = c->invMass[b], w = wa + wb;
-            if (w == 0.0f) continue;
-            const float dx = c->x[b] - c->x[a], dy = c->y[b] - c->y[a];
-            const float d2 = dx * dx + dy * dy;
-            if (d2 < 1e-12f) continue;
-            const float d = sqrtf(d2), C = d - l->rest;
-            if (l->kind == CLOTH_THREAD && C <= 0.0f) continue; /* a slack thread pushes nothing */
-            const float dl = -C / (w + l->compliance * invH2);
-            const float sx = dx / d * dl, sy = dy / d * dl;
+            const double wa = c->invMass[a], wb = c->invMass[b], w = wa + wb;
+            if (w == 0.0) continue;
+            const double dx = c->x[b] - c->x[a], dy = c->y[b] - c->y[a];
+            const double d2 = dx * dx + dy * dy;
+            if (d2 < 1e-12) continue;
+            const double d = sqrt(d2), C = d - l->rest;
+            if (l->kind == CLOTH_THREAD && C <= 0.0) continue; /* a slack thread pushes nothing */
+            const double dl = -C / (w + l->compliance * invH2);
+            const double sx = dx / d * dl, sy = dy / d * dl;
             c->x[a] -= wa * sx;
             c->y[a] -= wa * sy;
             c->x[b] += wb * sx;
@@ -575,8 +579,8 @@ void cloth_step(Cloth *c, float dt)
             if ((hit & HIT_LEFT) && preVx[k] < -BOUNCE_MIN_SPEED) d->vx = -DISC_RESTITUTION * preVx[k];
             if ((hit & HIT_RIGHT) && preVx[k] > BOUNCE_MIN_SPEED) d->vx = -DISC_RESTITUTION * preVx[k];
             if (hit & HIT_FLOOR) {
-                const float slow = DISC_FRICTION * c->gravity * h;
-                d->vx = fabsf(d->vx) <= slow ? 0.0f : d->vx - copysignf(slow, d->vx);
+                const double slow = DISC_FRICTION * c->gravity * h;
+                d->vx = fabs(d->vx) <= slow ? 0.0 : d->vx - copysign(slow, d->vx);
             }
         }
     }
@@ -586,13 +590,13 @@ void cloth_step(Cloth *c, float dt)
      * The mean is over 1/60 s: a single substep's impulse (a slack thread
      * snapping taut) is not allowed to decide alone, much as a real thread's
      * stretch spreads a jerk over a few milliseconds. See README.md. */
-    const float toForce = -1.0f / ((float)n * h2); /* tension positive */
+    const double toForce = -1.0 / ((double)n * h2); /* tension positive */
     float peak = 0.0f;
     int broke = 0;
     for (int k = 0; k < c->linkCount; k++) {
         ClothLink *l = &c->link[k];
         if (!l->alive) continue;
-        l->force = l->lambdaSum * toForce;
+        l->force = (float)(l->lambdaSum * toForce);
         if (l->kind != CLOTH_THREAD || l->breakForce <= 0.0f) continue;
         const float ratio = l->force / l->breakForce;
         if (ratio > 1.0f) {
