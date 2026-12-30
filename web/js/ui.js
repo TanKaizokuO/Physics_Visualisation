@@ -6,6 +6,7 @@
  * Nothing here knows a particular demo. A new demo needs no new page code.
  */
 import { loadHeadline, formatMeasured } from './results.js';
+import { hashGroups, joinHash, hashHex } from './bitcheck.js';
 
 /** Where each demo's source lives; the demo id is appended. */
 export const SOURCE_BASE = 'https://github.com/TanKaizokuO/Physics_Engines_Demo/tree/main/demos/';
@@ -45,7 +46,8 @@ export function h(tag, props = {}, ...children) {
  * @returns {string|null}
  */
 export function demoIdFromHash(hash, demos) {
-    let id = hash.replace(/^#/, '');
+    // A share link adds settings after "?", as in #water?scene=1&p2=10 (see share.js)
+    let id = hash.replace(/^#/, '').split('?')[0];
     try { id = decodeURIComponent(id); } catch { /* keep it as typed */ }
     id = id.toLowerCase();
     return demos.some((d) => d.id === id) ? id : null;
@@ -86,6 +88,7 @@ function decimalsOf(step) {
  * @property {HTMLElement} quality
  * @property {HTMLElement} actions
  * @property {HTMLElement} params
+ * @property {HTMLElement} inside    "Inside view" toggles (overlay parameters)
  * @property {HTMLButtonElement} more
  * @property {HTMLElement} readouts
  */
@@ -121,7 +124,8 @@ export class Controls {
         /** @type {HTMLSelectElement | null} */
         this.sceneSelect = null;
         this.speedEl = null;
-        /** @type {{el: HTMLElement, text: string}[]} */
+        /** @type {{el: HTMLElement, text: string, index: number, hash: number}[]}
+         *  hash: pieces joined into one hexadecimal readout, or 0 for a number */
         this.metricEls = [];
         this.speedText = '';
 
@@ -147,6 +151,7 @@ export class Controls {
         this.buildScene(info, opts.touch === true);
         this.buildQuality(opts);
         this.buildActions(info);
+        this.buildInside(info);
         this.buildParams(info);
         this.buildReadouts(info);
         this.sync();
@@ -155,7 +160,7 @@ export class Controls {
     /** Remove every control. */
     clear() {
         const e = this.els;
-        for (const el of [e.tools, e.scene, e.quality, e.actions, e.params, e.readouts]) {
+        for (const el of [e.tools, e.scene, e.quality, e.actions, e.inside, e.params, e.readouts]) {
             el.replaceChildren();
             el.hidden = true;
         }
@@ -200,7 +205,14 @@ export class Controls {
         }
         for (let i = 0; i < this.metricEls.length; i++) {
             const m = this.metricEls[i];
-            const text = i < frame.metricCount ? formatNumber(frame.metrics[i]) : '—';
+            let text = '—';
+            if (m.hash > 0) {
+                if (m.index + m.hash <= frame.metricCount) {
+                    text = hashHex(joinHash(frame.metrics, m.index, m.hash), m.hash);
+                }
+            } else if (m.index < frame.metricCount) {
+                text = formatNumber(frame.metrics[m.index]);
+            }
             if (text !== m.text) {
                 m.text = text;
                 m.el.textContent = text;
@@ -289,11 +301,42 @@ export class Controls {
         this.els.actions.hidden = false;
     }
 
+    /**
+     * @private "Inside view": overlay toggles as a row of chips that show what
+     * the solver sees (kernels, contacts, forces ...). Always in view, not
+     * behind "More settings": they are part of what the demo is for.
+     */
+    buildInside(info) {
+        const overlays = info.params.filter((p) => p.overlay && p.id !== info.tool_param);
+        if (overlays.length === 0) return;
+        const labelId = 'ctl-inside-label';
+        const group = h('div', { class: 'chips', role: 'group', 'aria-labelledby': labelId });
+        for (const p of overlays) {
+            const b = /** @type {HTMLButtonElement} */ (h('button', {
+                type: 'button', class: 'chip', 'aria-pressed': 'false',
+                onclick: () => {
+                    if (!this.demo) return;
+                    const v = b.getAttribute('aria-pressed') === 'true' ? 0 : 1;
+                    this.demo.setParam(p.id, v);
+                    const kept = this.demo.getParam(p.id);
+                    show(Number.isFinite(kept) ? kept : v);
+                    this.hooks.param(p, v, true);
+                },
+            }, p.name));
+            const show = (v) => b.setAttribute('aria-pressed', String(v >= 0.5));
+            this.updaters.set(p.id, show);
+            group.append(b);
+        }
+        this.els.inside.append(h('span', { class: 'ctl-label', id: labelId }, 'Inside view'), group);
+        this.els.inside.hidden = false;
+    }
+
     /** @private Sliders, choices and switches, by kind. */
     buildParams(info) {
         let count = 0;
         for (const p of info.params) {
             if (p.id === info.tool_param) continue; // shown as the tool buttons
+            if (p.overlay) continue; // shown under "Inside view"
             const el = p.kind === 'range' ? this.rangeParam(p)
                 : p.kind === 'choice' ? this.choiceParam(p)
                     : this.toggleParam(p);
@@ -401,9 +444,21 @@ export class Controls {
         this.speedEl = h('span', { class: 'num' }, '—');
         dl.append(h('div', { class: 'readout', title: 'Simulated time divided by real time, over the last second' },
             h('dt', {}, 'Speed'), h('dd', {}, this.speedEl)));
-        for (const m of info.metrics) {
+        // Hash pieces are joined into one readout, in hexadecimal (shared/demo.h).
+        const groups = new Map(hashGroups(info.metrics).map((g) => [g.start, g]));
+        for (let i = 0; i < info.metrics.length; i++) {
+            const m = info.metrics[i];
             const num = h('span', { class: 'num' }, '—');
-            this.metricEls.push({ el: num, text: '—' });
+            const g = groups.get(i);
+            if (g) {
+                this.metricEls.push({ el: num, text: '—', index: i, hash: g.count });
+                dl.append(h('div', { class: 'readout readout--hash', title: `${16 * g.count}-bit hash of the whole state` },
+                    h('dt', {}, g.name), h('dd', {}, num)));
+                i += g.count - 1;
+                continue;
+            }
+            if (m.unit === 'hash') continue;
+            this.metricEls.push({ el: num, text: '—', index: i, hash: 0 });
             dl.append(h('div', { class: 'readout' },
                 h('dt', {}, m.name),
                 h('dd', {}, num, m.unit ? h('span', { class: 'unit' }, ` ${m.unit}`) : null)));
@@ -422,7 +477,10 @@ export function buildPicker(list, demos) {
     list.replaceChildren(...demos.map((d) => h('li', {},
         h('a', { class: 'card', href: `#${d.id}`, 'data-id': d.id },
             h('span', { class: 'card-media' },
-                h('img', { src: d.poster, alt: '', width: 800, height: 450, loading: 'lazy', decoding: 'async' })),
+                d.poster
+                    ? h('img', { src: d.poster, alt: '', width: 800, height: 450, loading: 'lazy', decoding: 'async' })
+                    // No poster yet: the title on a plain panel.
+                    : h('span', { class: 'card-placeholder', 'aria-hidden': 'true' }, d.title)),
             h('span', { class: 'card-body' },
                 h('span', { class: 'card-title' }, d.title),
                 h('span', { class: 'card-blurb' }, d.blurb))))));
@@ -447,11 +505,21 @@ export function buildPicker(list, demos) {
  * @param {AboutElements} els
  * @param {import('./manifest.js').DemoEntry} entry
  * @param {import('./runtime.js').DemoInfo | null} info  null before it loads
+ * @param {(sceneId: number) => void} [measure]  load a test scene
  */
-export function renderAbout(els, entry, info) {
+export function renderAbout(els, entry, info, measure) {
     els.title.textContent = info && info.name ? info.name : entry.title;
     const text = info && info.about ? info.about : entry.blurb;
     els.body.replaceChildren(...text.split(/\n\s*\n/).map((para) => h('p', {}, para.trim())));
+    // Test scenes ("Martin & Moyce test", "Momentum test" ...) show the proof
+    // graphs: link to them.
+    const tests = info && measure ? info.scenes.filter((s) => /\btest\b/i.test(s.name)) : [];
+    if (tests.length) {
+        els.body.append(h('p', { class: 'about-measure' }, 'See it measured: ',
+            tests.map((s, i) => [i ? ', ' : '', h('button', {
+                type: 'button', class: 'link-button', onclick: () => measure(s.id),
+            }, s.name)])));
+    }
     els.source.href = SOURCE_BASE + entry.id;
 }
 
@@ -499,7 +567,8 @@ export async function renderResult(el, entry, variantId, signal) {
         parts.push(h('p', { class: 'result-note' },
             'Time is aligned at one point, as in the original paper (Martin & Moyce, 1952).'));
     }
-    el.replaceChildren(...parts);
+    // Leave out the parts that are null (no unit): replaceChildren would print them.
+    el.replaceChildren(...parts.filter(Boolean));
 }
 
 /** " · commit abc1234", linked when it looks like a real hash. */

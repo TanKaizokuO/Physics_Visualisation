@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Physics Lab: real physics, live in your browser</title>
-<meta name="description" content="Seven physics simulations written in C11 and compiled to WebAssembly: SPH water, colliding circles, chaotic pendulums, a ripple tank, tearing cloth, optics and destruction. Each shows a measured accuracy result.">
+<meta name="description" content="Physics simulations written in C11 and compiled to WebAssembly: SPH water, colliding circles, chaotic pendulums, a ripple tank, tearing cloth, optics, destruction and more. Each shows a measured accuracy result, with live graphs against the exact answer.">
 <meta name="theme-color" content="#0a0c0f">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="posters/favicon.svg" type="image/svg+xml">
@@ -23,7 +23,7 @@
 <meta property="og:image:alt" content="A water surface, a prism splitting white light and a pendulum trail, under the title Physics Lab">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Physics Lab: real physics, live in your browser">
-<meta name="twitter:description" content="Seven physics simulations in C, running live in the browser through WebAssembly, each with a measured accuracy result.">
+<meta name="twitter:description" content="Physics simulations in C, running live in the browser through WebAssembly, each with a measured accuracy result.">
 <meta name="twitter:image" content="posters/og.png">
 <meta name="twitter:image:alt" content="A water surface, a prism splitting white light and a pendulum trail, under the title Physics Lab">
 
@@ -61,6 +61,15 @@
     <div class="stage" id="stage">
       <canvas id="view" class="stage-canvas" aria-label="Live simulation"></canvas>
       <img id="poster" class="stage-poster" src="posters/water.svg" alt="" width="800" height="450" decoding="async">
+
+      <!-- Idle autoplay's pretend finger, moved by autoplay.js; its tip is the element's origin. -->
+      <div class="ghost" id="ghost" aria-hidden="true">
+        <span class="ghost-dot"></span>
+        <svg class="ghost-hand" viewBox="0 0 24 24" width="34" height="34" focusable="false">
+          <path d="M11 1.6a2 2 0 0 1 2 2V10l4.3.9a2 2 0 0 1 1.6 2.2l-.8 6.1A3 3 0 0 1 15.1 23.4h-4.8a3 3 0 0 1-2.5-1.3L4.4 16.7a1.6 1.6 0 0 1 2.4-2.1L9 16.4V3.6a2 2 0 0 1 2-2z" fill="rgba(235,247,250,0.92)" stroke="#071216" stroke-width="1.3" stroke-linejoin="round"/>
+        </svg>
+        <span class="ghost-tag">Autoplay</span>
+      </div>
 
       <div class="stage-overlay">
         <p class="lede">
@@ -103,10 +112,27 @@
         </button>
       </div>
 
+      <div class="ctl ctl--extras" role="group" aria-label="Share, sound and tilt">
+        <button type="button" class="btn btn--small" id="btn-share" disabled>
+          <svg class="icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <span class="btn-text">Share link</span>
+        </button>
+        <button type="button" class="btn btn--small btn--toggle" id="btn-sound" aria-pressed="false" hidden>
+          <svg class="icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path class="icon-waves" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <span class="btn-text">Sound off</span>
+        </button>
+        <button type="button" class="btn btn--small btn--toggle" id="btn-tilt" aria-pressed="false" title="Tilt the device to turn gravity" hidden>
+          <svg class="icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><rect x="7.5" y="3" width="9" height="18" rx="2" transform="rotate(-18 12 12)" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+          <span class="btn-text">Tilt to pour</span>
+        </button>
+      </div>
+
       <div class="ctl" id="ctl-tools" hidden></div>
       <div class="ctl ctl--scene" id="ctl-scene" hidden></div>
       <div class="ctl" id="ctl-actions" hidden></div>
+      <div class="ctl" id="ctl-inside" hidden></div>
       <dl class="readouts" id="readouts" aria-label="Live numbers" hidden></dl>
+      <div class="bitcheck" id="bitcheck" role="status" aria-live="polite" hidden></div>
 
       <button type="button" class="btn btn--more" id="btn-more" aria-expanded="false" aria-controls="ctl-params" hidden>More settings</button>
       <div class="params" id="ctl-params" hidden></div>
@@ -114,6 +140,19 @@
 
       <p class="keys" aria-hidden="true"><kbd>Space</kbd> pause <kbd>R</kbd> reset <kbd>.</kbd> step</p>
     </div>
+
+    <!-- Live charts and equation cards, filled by proof.js. Below the canvas on a
+         laptop and below the controls on a phone, so they never cover it. -->
+    <details class="proof" id="proof" open hidden>
+      <summary class="proof-summary">
+        <span class="proof-title">Live proof</span>
+        <span class="proof-sub">measured against the reference, as it runs</span>
+      </summary>
+      <div class="proof-body">
+        <div class="charts" id="charts" hidden></div>
+        <div class="equations" id="equations" hidden></div>
+      </div>
+    </details>
   </section>
 
   <section class="section" id="demos" aria-labelledby="demos-title">

@@ -61,6 +61,14 @@ export class SpeedMeter {
  *   refresh the readouts (a few times a second)
  * @property {(speed: number) => void} [window]
  *   called each time a one-second speed window finishes, with its speed
+ * @property {(now: number) => void} [before]
+ *   called before each advance while running (autoplay moves its pointer here)
+ * @property {() => number} [cap]
+ *   the most simulated time the next advance may take, in seconds; lets the
+ *   page land on an exact step (the bit-for-bit check)
+ * @property {(frame: import('./abi.js').FrameView, now: number, running: boolean) => void} [after]
+ *   called every tick after the frame is read and drawn, while its data is
+ *   still valid (charts, the bit-for-bit check, sound)
  */
 
 export class FrameLoop {
@@ -112,7 +120,10 @@ export class FrameLoop {
     pause(reason) {
         const was = this.running;
         this.reasons.add(reason);
-        if (was && this.raf) {
+        // A draw asked for in the same moment (the live proof scrolling into
+        // view as the stage scrolls out) still happens: the pending tick then
+        // draws once without advancing.
+        if (was && this.raf && !this.forceDraw) {
             cancelAnimationFrame(this.raf);
             this.raf = 0;
         }
@@ -149,7 +160,12 @@ export class FrameLoop {
     /** Advance one fixed step while paused (the "." key). */
     step() {
         if (!this.demo || this.running) return;
-        this.demo.advance(STEP_SECONDS, BUDGET_MS);
+        let want = STEP_SECONDS;
+        if (this.hooks.cap) {
+            const cap = this.hooks.cap();
+            if (cap >= 0 && cap < want) want = cap;
+        }
+        this.demo.advance(want, BUDGET_MS);
         this.requestDraw();
     }
 
@@ -168,7 +184,17 @@ export class FrameLoop {
             // The rAF timestamp can be a little older than the resume time.
             const wall = Math.max(0, (now - this.last) / 1000) || 0;
             this.last = now;
-            const sim = demo.advance(Math.min(wall, MAX_ELAPSED), BUDGET_MS);
+            if (this.hooks.before) {
+                this.hooks.before(now);
+                // The hook may switch demo (autoplay never does, but be safe).
+                if (this.demo !== demo) return;
+            }
+            let want = Math.min(wall, MAX_ELAPSED);
+            if (this.hooks.cap) {
+                const cap = this.hooks.cap();
+                if (cap >= 0 && cap < want) want = cap;
+            }
+            const sim = demo.advance(want, BUDGET_MS);
             if (this.meter.add(sim, wall) && this.hooks.window) {
                 this.hooks.window(this.meter.value);
                 // The hook may switch quality level, which detaches and disposes
@@ -191,6 +217,7 @@ export class FrameLoop {
                 }
             }
         }
+        if (this.hooks.after) this.hooks.after(frame, now, this.running);
         if (now - this.lastStats >= STATS_INTERVAL_MS || !this.running) {
             this.lastStats = now;
             this.hooks.stats(frame, this.meter.value);

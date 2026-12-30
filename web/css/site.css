@@ -2,7 +2,8 @@
  *
  * System fonts only (WEB-10): nothing is fetched from another site. All
  * styling lives here; the content security policy forbids inline styles.
- * The only values set from script are custom properties (--aspect, --fill).
+ * The only values set from script are custom properties (--aspect, --fill)
+ * and the autoplay hand's transform.
  */
 
 :root {
@@ -477,6 +478,70 @@ kbd:first-child {
     transform: none;
 }
 
+/* Idle autoplay's pretend finger. Its origin is the fingertip; script moves it
+ * with a transform. Never shown under reduced motion (autoplay does not run). */
+.ghost {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 3;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.35s ease;
+    will-change: transform;
+}
+
+.ghost.is-on {
+    opacity: 1;
+}
+
+.ghost-dot {
+    position: absolute;
+    left: -11px;
+    top: -11px;
+    width: 22px;
+    height: 22px;
+    border: 2px solid rgba(235, 247, 250, 0.85);
+    border-radius: 50%;
+    box-shadow: 0 0 0 4px rgba(99, 208, 230, 0.22);
+    transition: transform 0.12s ease, background-color 0.12s ease;
+}
+
+.ghost.is-pressed .ghost-dot {
+    transform: scale(0.72);
+    background: rgba(99, 208, 230, 0.5);
+}
+
+.ghost-hand {
+    position: absolute;
+    left: -15.6px;
+    top: -2.3px;
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
+    transition: transform 0.12s ease;
+}
+
+.ghost.is-pressed .ghost-hand {
+    transform: translateY(2px) scale(0.94);
+}
+
+.ghost-tag {
+    position: absolute;
+    left: 16px;
+    top: 30px;
+    padding: 1px 6px;
+    border: 1px solid rgba(99, 208, 230, 0.4);
+    border-radius: 999px;
+    background: rgba(8, 11, 14, 0.78);
+    color: var(--accent);
+    font-family: var(--mono);
+    font-size: 9.5px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
 /* ---- Control panel ----------------------------------------------------------- */
 
 .panel {
@@ -883,6 +948,361 @@ kbd:first-child {
     font-size: 12px;
 }
 
+/* A hash readout: one joined value in hexadecimal, two cells wide. */
+.readout--hash {
+    grid-column: span 2;
+}
+
+.readout--hash dd {
+    font-size: 13px;
+    letter-spacing: 0.02em;
+}
+
+/* "Inside view": overlay toggles as chips. */
+.chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 32px;
+    padding: 0 12px 0 10px;
+    border: 1px solid var(--line-2);
+    border-radius: 999px;
+    background: var(--bg-inset);
+    color: var(--muted);
+    font-size: 13px;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.chip::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border: 1.5px solid currentColor;
+    border-radius: 50%;
+}
+
+.chip:hover {
+    color: var(--text);
+    border-color: #36414d;
+}
+
+.chip[aria-pressed="true"] {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: #c8f1f9;
+}
+
+.chip[aria-pressed="true"]::before {
+    border-color: var(--accent);
+    background: var(--accent);
+}
+
+/* The bit-for-bit badge under the readouts. */
+.bitcheck {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg-inset);
+}
+
+.bitcheck[data-state="match"] {
+    border-color: rgba(124, 207, 138, 0.4);
+    background: rgba(124, 207, 138, 0.06);
+}
+
+.bitcheck[data-state="mismatch"] {
+    border-color: rgba(238, 122, 107, 0.45);
+    background: rgba(238, 122, 107, 0.06);
+}
+
+.bitcheck p {
+    margin: 0;
+}
+
+.bitcheck-kicker {
+    color: var(--faint);
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.bitcheck-verdict {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.35;
+}
+
+.bitcheck-text {
+    color: var(--text-2);
+    font-size: 12.5px;
+    line-height: 1.5;
+}
+
+.bitcheck-text .num {
+    color: var(--text);
+    overflow-wrap: anywhere;
+}
+
+.bitcheck-bar {
+    display: block;
+    height: 3px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: #26303b;
+}
+
+.bitcheck-fill {
+    display: block;
+    width: var(--fill, 0%);
+    height: 100%;
+    background: var(--accent);
+}
+
+.bitcheck .btn {
+    align-self: flex-start;
+}
+
+/* Share, sound and tilt. */
+.ctl--extras {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.btn--small {
+    min-height: 34px;
+    padding: 0 11px;
+    font-size: 13px;
+}
+
+.btn--toggle[aria-pressed="true"] {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: #c8f1f9;
+}
+
+.btn--toggle[aria-pressed="false"] .icon-waves {
+    opacity: 0.25;
+}
+
+/* Off-screen text area for the old copy command, used by share.js. */
+.copy-buffer {
+    position: fixed;
+    left: -9999px;
+    top: 0;
+    opacity: 0;
+}
+
+/* ---- Live proof: charts and equation cards ---------------------------------------- */
+
+.proof {
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
+}
+
+.proof-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+    padding: 11px 14px;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.proof-summary::-webkit-details-marker {
+    display: none;
+}
+
+.proof-summary::before {
+    content: "";
+    align-self: center;
+    width: 7px;
+    height: 7px;
+    margin-right: 2px;
+    border-right: 1.5px solid var(--muted);
+    border-bottom: 1.5px solid var(--muted);
+    transform: rotate(-45deg);
+    transition: transform 0.15s ease;
+}
+
+.proof[open] > .proof-summary::before {
+    transform: rotate(45deg);
+}
+
+.proof-title {
+    color: var(--accent);
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+}
+
+.proof-sub {
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.proof-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 0 14px 14px;
+}
+
+.charts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+    gap: 10px;
+}
+
+.chart {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    margin: 0;
+    padding: 9px 10px 8px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg-inset);
+}
+
+.chart-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 2px 10px;
+}
+
+.chart-title {
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.chart-keys {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    color: var(--muted);
+    font-size: 11.5px;
+}
+
+.chart-key {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.chart-key::before {
+    content: "";
+    width: 14px;
+    height: 0;
+    border-top: 2px solid var(--accent);
+}
+
+.chart-key--reference::before {
+    border-top: 2px dashed var(--warn);
+}
+
+/* Series 1 when it is a second measured quantity; the chart code decides by name. */
+.chart-key--reference.chart-key--second::before {
+    border-top: 2px solid #d69cf2;
+}
+
+.chart-canvas {
+    width: 100%;
+    height: 150px;
+}
+
+.chart-now {
+    min-height: 1.4em;
+    margin: 0;
+    overflow: hidden;
+    color: var(--faint);
+    font-size: 11px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.equations {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+    gap: 10px;
+}
+
+.eq {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-left: 2px solid var(--accent-line);
+    border-radius: 8px;
+    background: var(--bg-inset);
+}
+
+.eq-text {
+    margin: 0;
+    color: var(--text);
+    /* The page's own font: math fonts draw radicals and big operators at
+     * heights meant for TeX layout, which plain Unicode text does not have. */
+    font-family: var(--sans);
+    font-size: 15.5px;
+    line-height: 1.45;
+    letter-spacing: 0.01em;
+    overflow-wrap: anywhere;
+}
+
+.eq-vals {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    margin: 0;
+}
+
+.eq-val {
+    min-width: 0;
+}
+
+.eq-val dt {
+    color: var(--faint);
+    font-family: var(--mono);
+    font-size: 9.5px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.eq-val dd {
+    margin: 1px 0 0;
+    color: var(--text);
+    font-size: 13.5px;
+    white-space: nowrap;
+}
+
 /* ---- Sections ------------------------------------------------------------------ */
 
 .section {
@@ -957,6 +1377,18 @@ kbd:first-child {
     object-fit: cover;
 }
 
+.card-placeholder {
+    display: grid;
+    place-items: center;
+    height: 100%;
+    background: radial-gradient(ellipse at 50% 40%, #16202b 0%, #0b0e12 70%);
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 13px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
 .card-body {
     display: flex;
     flex-direction: column;
@@ -1024,6 +1456,24 @@ kbd:first-child {
 
 .link-arrow::after {
     content: " \2192";
+}
+
+.about-measure {
+    color: var(--muted);
+}
+
+.link-button {
+    padding: 0;
+    border: 0;
+    border-bottom: 1px solid rgba(99, 208, 230, 0.35);
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    cursor: pointer;
+}
+
+.link-button:hover {
+    border-bottom-color: var(--accent);
 }
 
 .link-arrow:hover {
@@ -1313,6 +1763,9 @@ kbd:first-child {
 @media (min-width: 1000px) {
     .hero {
         grid-template-columns: minmax(0, 1fr) 320px;
+        /* The tall panel spans both rows; its extra height goes to the second,
+         * so the live proof stays right under the canvas. */
+        grid-template-rows: auto 1fr;
         align-items: start;
         gap: 16px;
     }
@@ -1324,9 +1777,22 @@ kbd:first-child {
     .panel {
         position: sticky;
         top: calc(var(--masthead) + 14px);
+        grid-column: 2;
+        grid-row: 1 / span 2;
         max-height: calc(100vh - var(--masthead) - 28px);
         overflow-y: auto;
         scrollbar-width: thin;
+    }
+
+    /* The live proof sits under the canvas, beside the controls. */
+    .stage {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    .proof {
+        grid-column: 1;
+        grid-row: 2;
     }
 
     .btn--more {

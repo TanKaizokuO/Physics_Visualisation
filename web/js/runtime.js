@@ -37,6 +37,30 @@ export class DemoLoadError extends Error {
  * @property {boolean} [restart]   changing it restarts the scene
  * @property {number} [touch]      default on touch screens
  * @property {string[]} [options]  choice only
+ * @property {boolean} overlay     toggle shown under "Inside view" (since version 2)
+ */
+
+/**
+ * One chart's text, from the info's "charts" list; DemoChart.info indexes it.
+ * @typedef {object} ChartInfo
+ * @property {string} title
+ * @property {string} x        x-axis label
+ * @property {string} y        y-axis label
+ * @property {string[]} series names of series 0 (measured) and 1 (reference)
+ */
+
+/**
+ * An equation card: plain Unicode text and the metrics shown live with it.
+ * @typedef {object} EquationInfo
+ * @property {string} text
+ * @property {number[]} metrics  indexes into the info's "metrics"
+ */
+
+/**
+ * Pointer keyframes the page plays while the visitor is idle.
+ * @typedef {object} AutoplayInfo
+ * @property {number} loop_s  length of one loop, seconds
+ * @property {{t: number, x: number, y: number, b: number}[]} keys  t never decreases
  */
 
 /**
@@ -57,6 +81,9 @@ export class DemoLoadError extends Error {
  * @property {{id: number, name: string, hint?: string}[]} tools
  * @property {{id: number, name: string}[]} actions
  * @property {{name: string, unit?: string}[]} metrics
+ * @property {ChartInfo[]} charts         [] when the demo has none
+ * @property {EquationInfo[]} equations   [] when the demo has none
+ * @property {AutoplayInfo | null} autoplay
  */
 
 /**
@@ -124,6 +151,8 @@ export class Demo {
         const buffer = (module.HEAPU8 || module.HEAPF32).buffer;
         this.reader = new FrameReader(buffer);
         this.scene = this.info.scenes.length ? this.info.scenes[0].id : 0;
+        /** Seed for every init; a share link may choose another. */
+        this.seed = SEED;
         /** @type {Map<number, ParamInfo>} */
         this.paramById = new Map(this.info.params.map((p) => [p.id, p]));
     }
@@ -144,9 +173,14 @@ export class Demo {
      * @returns {boolean}
      */
     init(scene) {
-        const ok = this.module._demo_init(SEED, scene | 0) !== 0;
+        const ok = this.module._demo_init(this.seed >>> 0, scene | 0) !== 0;
         if (ok) this.scene = scene | 0;
         return ok;
+    }
+
+    /** The first scene, the one autoplay and the bit-for-bit check use. */
+    get firstScene() {
+        return this.info.scenes.length ? this.info.scenes[0].id : 0;
     }
 
     /** Reload the current scene. */
@@ -237,8 +271,10 @@ export function normalizeInfo(raw) {
                 q.options = list(p.options).map((o) => String(o));
             }
             q.restart = p.restart === true;
+            q.overlay = p.overlay === true && p.kind === 'toggle';
             return q;
         });
+    const metrics = list(raw.metrics).map((m) => ({ name: str(m && m.name, ''), unit: str(m && m.unit) }));
 
     return {
         ...raw,
@@ -256,6 +292,40 @@ export function normalizeInfo(raw) {
         tool_param: Number.isInteger(raw.tool_param) ? raw.tool_param : -1,
         tools: list(raw.tools).filter((t) => t && Number.isInteger(t.id)).map((t) => ({ id: t.id, name: str(t.name, `Tool ${t.id}`), hint: str(t.hint) })),
         actions: list(raw.actions).filter((a) => a && Number.isInteger(a.id)).map((a) => ({ id: a.id, name: str(a.name, `Action ${a.id}`) })),
-        metrics: list(raw.metrics).map((m) => ({ name: str(m && m.name, ''), unit: str(m && m.unit) })),
+        metrics,
+        charts: list(raw.charts).slice(0, 16).map((c, i) => ({
+            title: str(c && c.title, `Chart ${i + 1}`),
+            x: str(c && c.x),
+            y: str(c && c.y),
+            series: list(c && c.series).slice(0, 2).map((n) => String(n)),
+        })),
+        equations: list(raw.equations).slice(0, 8)
+            .filter((e) => e && (typeof e.text === 'string' || typeof e.tex === 'string'))
+            .map((e) => ({
+                text: str(e.text, str(e.tex)),
+                metrics: list(e.metrics).filter((m) => Number.isInteger(m) && m >= 0 && m < metrics.length),
+            })),
+        autoplay: normalizeAutoplay(raw.autoplay),
     };
+}
+
+/**
+ * The autoplay script, or null when there is none worth playing: keys with
+ * finite numbers, at most 64, in time order, and a loop at least as long as
+ * the last key.
+ * @param {any} raw
+ * @returns {AutoplayInfo | null}
+ */
+function normalizeAutoplay(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const keys = list(raw.keys)
+        .filter((k) => k && [k.t, k.x, k.y].every((v) => typeof v === 'number' && Number.isFinite(v)))
+        .slice(0, 64)
+        .map((k) => ({ t: Math.max(0, k.t), x: k.x, y: k.y, b: k.b === 1 || k.b === 2 ? k.b : 0 }));
+    // "Never decreasing": a stable sort keeps keys with equal times in order.
+    keys.sort((a, b) => a.t - b.t);
+    if (keys.length < 2) return null;
+    const last = keys[keys.length - 1].t;
+    const loop = num(raw.loop_s, last);
+    return { loop_s: Math.max(loop, last, 0.5), keys };
 }

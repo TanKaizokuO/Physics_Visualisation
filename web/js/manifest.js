@@ -23,7 +23,9 @@
  * @property {string} id      link name (#id), file name and results name
  * @property {string} title
  * @property {string} blurb   one line for the picker card
- * @property {string} poster  still image: card, loading still, fallback
+ * @property {string} [poster]  still image: card, loading still, fallback
+ *                              (left out until the file exists: a missing
+ *                              poster is a 404 on every page load)
  * @property {string} [module]
  * @property {string} [wasm]
  * @property {DemoVariant[]} [variants]  quality levels, slowest last
@@ -93,6 +95,38 @@ export const DEMOS = Object.freeze([
         poster: 'posters/destruction.svg',
         module: 'demos/destruction.mjs',
         wasm: 'demos/destruction.wasm',
+    },
+    {
+        id: 'quantum',
+        title: 'Quantum slits',
+        blurb: "An electron's wave function passes through two slits; the screen catches electrons dot by dot until the bands appear.",
+        poster: 'posters/quantum.svg',
+        module: 'demos/quantum.mjs',
+        wasm: 'demos/quantum.wasm',
+    },
+    {
+        id: 'gravity',
+        title: 'Gravity',
+        blurb: 'Thousands of stars on a Barnes-Hut tree: colliding galaxies, a star cluster and the figure-eight orbit.',
+        poster: 'posters/gravity.svg',
+        module: 'demos/gravity.mjs',
+        wasm: 'demos/gravity.wasm',
+    },
+    {
+        id: 'boxes',
+        title: 'Boxes',
+        blurb: 'Rigid boxes that stack, topple, break free of joints and slice in two.',
+        poster: 'posters/boxes.svg',
+        module: 'demos/boxes.mjs',
+        wasm: 'demos/boxes.wasm',
+    },
+    {
+        id: 'softbody',
+        title: 'Soft bodies',
+        blurb: 'Jelly blobs and a balloon: rings of circles on springs, filled with an ideal gas.',
+        poster: 'posters/softbody.svg',
+        module: 'demos/softbody.mjs',
+        wasm: 'demos/softbody.wasm',
     },
 ]);
 

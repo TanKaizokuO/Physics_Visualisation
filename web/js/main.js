@@ -12,15 +12,27 @@
  *   ui.js         controls built from demo_info, picker, about panel
  *   results.js    the measured headline result from results/*.json
  *   support.js    WebAssembly SIMD check for the fallback
+ *   proof.js      "Live proof" strip: charts (drawn by charts.js), equation cards
+ *   bitcheck.js   hash metrics and the bit-for-bit badge
+ *   autoplay.js   idle autoplay with a ghost hand
+ *   tilt.js       tilt to pour (DeviceOrientation -> gravity parameter)
+ *   sound.js      optional impact sounds (WebAudio)
+ *   share.js      share links: scene, seed and settings in the hash
  */
 import { DEMOS, DEFAULT_DEMO, findDemo } from './manifest.js';
-import { Demo, DemoLoadError } from './runtime.js';
+import { Demo, DemoLoadError, SEED } from './runtime.js';
 import { FrameLoop } from './loop.js';
 import { PointerInput } from './input.js';
 import { Renderer } from './render/renderer.js';
-import { Controls, buildPicker, renderAbout, renderResult, demoIdFromHash, SLOW_SPEED } from './ui.js';
+import { Controls, buildPicker, renderAbout, renderResult, demoIdFromHash, SLOW_SPEED, h } from './ui.js';
 import { bufferSize, isValidView } from './viewport.js';
 import { missingFeatures } from './support.js';
+import { ProofPanel } from './proof.js';
+import { BitCheck, hashHex } from './bitcheck.js';
+import { Autoplay } from './autoplay.js';
+import { Tilt, tiltPossible } from './tilt.js';
+import { ImpactSound } from './sound.js';
+import { parseHash, shareUrl, copyText } from './share.js';
 
 /** @param {string} id */
 const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -43,6 +55,11 @@ const els = {
     pause: /** @type {HTMLButtonElement} */ ($('btn-pause')),
     reset: /** @type {HTMLButtonElement} */ ($('btn-reset')),
     step: /** @type {HTMLButtonElement} */ ($('btn-step')),
+    ghost: $('ghost'),
+    bitcheck: $('bitcheck'),
+    share: /** @type {HTMLButtonElement} */ ($('btn-share')),
+    sound: /** @type {HTMLButtonElement} */ ($('btn-sound')),
+    tilt: /** @type {HTMLButtonElement} */ ($('btn-tilt')),
 };
 
 const aboutEls = {
@@ -134,8 +151,20 @@ const loop = new FrameLoop({
     },
     stats(frame, speed) {
         controls.stats(frame, speed);
+        if (bitcheck.counting) showCheckProgress();
     },
     window: onSpeedWindow,
+    before(now) {
+        autoplay.tick(now);
+    },
+    cap() {
+        return bitcheck.cap();
+    },
+    after(frame, now, running) {
+        bitcheck.frame(frame);
+        proof.frame(frame, now, running);
+        sound.frame(frame, now, running);
+    },
 });
 loop.onFirstDraw = () => {
     if (!loop.isPausedBy('motion')) els.poster.classList.add('is-hidden');
@@ -144,6 +173,7 @@ loop.onFirstDraw = () => {
 const input = new PointerInput(els.canvas, {
     view: () => state.view,
     onPress() {
+        bitcheck.touched();
         // The canvas takes no focus, and pointerdown is cancelled; drop the
         // focus from the last control used, so Space and R reach the page again.
         const active = document.activeElement;
@@ -165,6 +195,7 @@ const controls = new Controls({
     quality: $('ctl-quality'),
     actions: $('ctl-actions'),
     params: $('ctl-params'),
+    inside: $('ctl-inside'),
     more: /** @type {HTMLButtonElement} */ ($('btn-more')),
     readouts: $('readouts'),
 }, {
@@ -174,18 +205,54 @@ const controls = new Controls({
         open(state.entry, { variant: id, auto: false, carry: captureState() });
     },
     param(p, value, committed) {
+        // Inside view toggles change only the picture, never the run.
+        if (!p.overlay) bitcheck.touched();
         // "restart" parameters apply at the next demo_init.
         if (p.restart && committed) restartScene();
         if (state.look && p.id === state.look.id) updateLook();
         if (!loop.running) loop.requestDraw();
     },
     tool(t) {
+        bitcheck.touched();
         showHint(t.hint || (state.demo ? state.demo.info.hint : ''));
     },
     action() {
+        bitcheck.touched();
         if (!loop.running) loop.requestDraw();
     },
 });
+
+/* ---- Live proof, bit-for-bit check, autoplay, tilt, sound ----------------- */
+
+const proof = new ProofPanel({
+    root: /** @type {HTMLDetailsElement} */ ($('proof')),
+    charts: $('charts'),
+    equations: $('equations'),
+}, () => {
+    // Even while running: the stage may scroll away in the same moment, and a
+    // requested draw survives the pause that follows.
+    if (state.demo) loop.requestDraw();
+});
+
+const bitcheck = new BitCheck(() => renderCheck());
+
+const autoplay = new Autoplay({
+    ghost: els.ghost,
+    canvas: els.canvas,
+    view: () => state.view,
+    allowed: autoplayAllowed,
+    onPress: () => bitcheck.touched(),
+});
+
+const sound = new ImpactSound();
+
+const tilt = new Tilt(onTilt, (why) => {
+    stopTilt(true);
+    notice(why);
+});
+
+/** @type {{param: import('./runtime.js').ParamInfo, before: number, synced: number} | null} */
+let tiltState = null;
 
 const markCard = buildPicker($('cards'), DEMOS);
 
@@ -195,8 +262,10 @@ const markCard = buildPicker($('cards'), DEMOS);
  * @typedef {object} OpenOptions
  * @property {string} [variant]  quality level; default depends on the device
  * @property {boolean} [auto]    the page chose the level (may drop it later)
- * @property {{scene: number, params: Map<number, number>} | null} [carry]
+ * @property {{scene: number, seed: number, params: Map<number, number>} | null} [carry]
  *   scene and parameter values to keep, when only the level changes
+ * @property {import('./share.js').LinkState | null} [link]
+ *   settings from a share link
  */
 
 /**
@@ -210,8 +279,10 @@ async function open(entry, opts = {}) {
     state.entry = entry;
     markCard(entry.id);
     document.title = `${entry.title} · Physics Lab`;
-    els.poster.src = entry.poster;
-    els.poster.classList.remove('is-hidden');
+    // A demo may arrive before its poster: then the stage stays dark.
+    if (entry.poster) els.poster.src = entry.poster;
+    else els.poster.removeAttribute('src');
+    els.poster.classList.toggle('is-hidden', !entry.poster);
     els.ledeName.textContent = entry.title;
     els.ledeText.textContent = entry.blurb;
     els.canvas.setAttribute('aria-label', `Live simulation: ${entry.title}`);
@@ -263,6 +334,9 @@ async function open(entry, opts = {}) {
         if (opts.carry) {
             for (const [id, v] of opts.carry.params) demo.setParam(id, v);
             scene = opts.carry.scene;
+            demo.seed = opts.carry.seed;
+        } else if (opts.link) {
+            scene = applyLinkSettings(demo, opts.link);
         }
         started = demo.init(scene);
         if (!started) {
@@ -293,7 +367,12 @@ async function open(entry, opts = {}) {
     els.ledeText.textContent = info.summary || entry.blurb;
     els.canvas.setAttribute('aria-label', `Live simulation: ${info.name || entry.title}. ${info.hint}`);
     setHint(toolHint(demo) || info.hint);
-    renderAbout(aboutEls, entry, info);
+    renderAbout(aboutEls, entry, info, (id) => {
+        if (state.demo !== demo) return;
+        loadScene(id);
+        controls.sync();
+        els.stage.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth', block: 'start' });
+    });
     controls.build(demo, {
         variants: entry.variants, variant: state.variant || undefined, auto: state.variantAuto,
         touch: touchScreen,
@@ -301,6 +380,12 @@ async function open(entry, opts = {}) {
     state.look = findLook(info);
     updateLook();
     input.attach(demo);
+    bitcheck.attach(demo, entry.id);
+    bitcheck.started();
+    proof.attach(info);
+    sound.attach(info);
+    autoplay.attach(demo);
+    updateExtras();
     setTransportEnabled(true);
     setStatus('');
     state.slowWindows = 0;
@@ -317,6 +402,11 @@ async function open(entry, opts = {}) {
 function teardown() {
     loop.detach();
     input.attach(null);
+    autoplay.attach(null);
+    stopTilt(false);
+    bitcheck.attach(null, '');
+    proof.attach(null);
+    sound.attach(null);
     controls.clear();
     if (state.demo) {
         state.demo.dispose();
@@ -370,7 +460,7 @@ function captureState() {
         const v = demo.getParam(p.id);
         if (Number.isFinite(v)) params.set(p.id, v);
     }
-    return { scene: demo.scene, params };
+    return { scene: demo.scene, seed: demo.seed, params };
 }
 
 /* ---- Scenes, reset, look -------------------------------------------------- */
@@ -392,6 +482,8 @@ function restartScene() {
 }
 
 function afterRestart() {
+    bitcheck.started();
+    sound.restart();
     controls.sync();
     updateLook();
     // A scene may choose its own tool (Empty tank selects Pour): show that
@@ -515,6 +607,7 @@ function updatePauseButton() {
 function setTransportEnabled(on) {
     els.pause.disabled = !on;
     els.reset.disabled = !on;
+    els.share.disabled = !on;
     if (!on) els.step.disabled = true;
     els.panel.classList.toggle('is-idle', !on);
 }
@@ -524,6 +617,230 @@ els.play.addEventListener('click', play);
 els.reset.addEventListener('click', restartScene);
 els.step.addEventListener('click', () => loop.step());
 els.retry.addEventListener('click', () => { if (state.retry) state.retry(); });
+
+/* ---- Autoplay --------------------------------------------------------------- */
+
+/**
+ * Autoplay plays only in the first scene with the demo's own tool, while the
+ * demo runs, never under reduced motion, never while tilt steers it, and
+ * never while the bit-for-bit check waits for its step (a touch would change
+ * the result it checks).
+ */
+function autoplayAllowed() {
+    const demo = state.demo;
+    if (!demo || reducedMotion.matches || state.motionHold || !loop.running) return false;
+    if (demo.scene !== demo.firstScene || tiltState || bitcheck.pending) return false;
+    const tp = demo.info.tool_param;
+    if (tp >= 0) {
+        const p = demo.paramById.get(tp);
+        if (p && Math.round(demo.getParam(tp)) !== Math.round(p.default)) return false;
+    }
+    return true;
+}
+
+// Any real input stops autoplay before the event reaches the demo (capture
+// phase), so the ghost lets go first and never mixes with the visitor's press.
+const realInput = () => autoplay.input();
+for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart']) {
+    document.addEventListener(type, realInput, { capture: true, passive: true });
+}
+// A mouse moving over the canvas drives the demo's tool cursor (pointer 0).
+els.stage.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'mouse') realInput();
+}, { capture: true, passive: true });
+reducedMotion.addEventListener('change', () => {
+    if (reducedMotion.matches) autoplay.stop();
+});
+
+/* ---- Bit-for-bit badge --------------------------------------------------------- */
+
+/** @type {{text: HTMLElement, bar: HTMLElement} | null} the counting view's live parts */
+let checkView = null;
+
+const fmtInt = (n) => Math.round(n).toLocaleString('en-US');
+
+function renderCheck() {
+    const c = bitcheck;
+    const el = els.bitcheck;
+    checkView = null;
+    if (c.state === 'off' || c.state === 'loading' || !c.ref || !c.group) {
+        el.hidden = true;
+        el.replaceChildren();
+        return;
+    }
+    const ref = c.ref;
+    const target = fmtInt(ref.steps);
+    const pieces = c.group.count;
+    const runButton = (label) => h('button', { type: 'button', class: 'btn btn--small', onclick: runCheck }, label);
+    const kicker = h('p', { class: 'bitcheck-kicker' }, 'Bit-for-bit check');
+    let parts;
+    if (c.state === 'counting') {
+        const text = h('span', { class: 'num' });
+        const bar = h('span', { class: 'bitcheck-fill' });
+        checkView = { text, bar };
+        parts = [kicker,
+            h('p', { class: 'bitcheck-text' }, 'Step ', text, ` of ${target}. Then the state hash is compared with the native engine's.`),
+            h('span', { class: 'bitcheck-bar', 'aria-hidden': 'true' }, bar)];
+    } else if (c.state === 'match') {
+        parts = [
+            h('p', { class: 'bitcheck-verdict' }, h('span', { class: 'badge badge--pass' }, 'Pass'),
+                ' Same result as the native engine, bit for bit'),
+            h('p', { class: 'bitcheck-text' }, `State hash after ${target} steps: `,
+                h('span', { class: 'num' }, hashHex(c.got, pieces)),
+                `, exactly what the native build computed${ref.commit ? ` (commit ${ref.commit.slice(0, 7)})` : ''}.`)];
+    } else if (c.state === 'mismatch') {
+        parts = [
+            h('p', { class: 'bitcheck-verdict' }, h('span', { class: 'badge badge--fail' }, 'Fail'),
+                ' Not the same as the native engine'),
+            h('p', { class: 'bitcheck-text' }, `After ${target} steps this browser has `,
+                h('span', { class: 'num' }, hashHex(c.got, pieces)), ', the native build ',
+                h('span', { class: 'num' }, hashHex(ref.hash, pieces)),
+                '. The engine is meant to repeat exactly, so this is a real difference worth reporting.'),
+            runButton('Run it again')];
+    } else if (c.state === 'missed') {
+        parts = [kicker,
+            h('p', { class: 'bitcheck-text' }, `The run went past step ${target} before its hash could be read.`),
+            runButton('Run the check')];
+    } else {
+        parts = [kicker,
+            h('p', { class: 'bitcheck-text' },
+                `Compares the state after ${target} steps with the native engine's. `, c.reason),
+            runButton('Run the check')];
+    }
+    el.replaceChildren(...parts);
+    el.dataset.state = c.state;
+    // A live region that is busy is not read out at every step; the verdict is.
+    el.setAttribute('aria-busy', String(c.state === 'counting'));
+    el.hidden = false;
+    if (checkView) showCheckProgress();
+}
+
+function showCheckProgress() {
+    const c = bitcheck;
+    if (!checkView || !c.ref) return;
+    const text = fmtInt(c.steps);
+    if (checkView.text.textContent !== text) checkView.text.textContent = text;
+    // CSSOM writes are allowed by the CSP.
+    checkView.bar.style.setProperty('--fill', `${Math.min(100, (100 * c.steps) / c.ref.steps).toFixed(1)}%`);
+}
+
+/** Restart the first scene exactly as the native test does: default settings, seed 1. */
+function runCheck() {
+    const demo = state.demo;
+    if (!demo) return;
+    stopTilt(true);
+    for (const p of demo.info.params) {
+        if (!p.overlay) demo.setParam(p.id, p.default);
+    }
+    demo.seed = SEED;
+    play();
+    loadScene(demo.firstScene);
+    const hint = toolHint(demo) || demo.info.hint;
+    if (hint) showHint(hint);
+}
+
+/* ---- Share, sound, tilt ----------------------------------------------------------- */
+
+/** Show the extra buttons a demo can use. */
+function updateExtras() {
+    const demo = state.demo;
+    els.sound.hidden = !sound.available;
+    setPressed(els.sound, sound.enabled, sound.enabled ? 'Sound on' : 'Sound off');
+    const tp = demo ? tiltParamOf(demo.info) : null;
+    els.tilt.hidden = !tp || !tiltPossible();
+    if (tp) {
+        const label = /tilt/i.test(tp.name) ? 'Tilt to pour' : 'Tilt to steer';
+        setPressed(els.tilt, !!tiltState, label);
+    }
+}
+
+/** @param {HTMLButtonElement} b @param {boolean} on @param {string} text */
+function setPressed(b, on, text) {
+    b.setAttribute('aria-pressed', String(on));
+    const t = b.querySelector('.btn-text');
+    if (t) t.textContent = text;
+}
+
+/**
+ * The parameter tilt steers: a range in degrees named for tilt or gravity's
+ * direction ("Gravity tilt" of the water, "Gravity direction" of the circles).
+ * @param {import('./runtime.js').DemoInfo} info
+ */
+function tiltParamOf(info) {
+    return info.params.find((p) => p.kind === 'range' && /°|deg/i.test(p.unit || '') &&
+        /tilt|gravity direction/i.test(p.name)) || null;
+}
+
+/** @param {number} angle  degrees from straight down, smoothed */
+function onTilt(angle) {
+    const demo = state.demo;
+    if (!demo || !tiltState) return;
+    const p = tiltState.param;
+    const v = Math.min(p.max, Math.max(p.min, angle));
+    demo.setParam(p.id, v);
+    bitcheck.touched();
+    const now = performance.now();
+    if (now - tiltState.synced > 150) {
+        tiltState.synced = now;
+        controls.sync();
+    }
+    if (!loop.running) loop.requestDraw();
+}
+
+/** @param {boolean} restore  put the parameter back as it was before tilting */
+function stopTilt(restore) {
+    if (!tiltState) return;
+    tilt.disable();
+    const demo = state.demo;
+    if (restore && demo && Number.isFinite(tiltState.before)) {
+        demo.setParam(tiltState.param.id, tiltState.before);
+        controls.sync();
+    }
+    tiltState = null;
+    updateExtras();
+}
+
+els.tilt.addEventListener('click', async () => {
+    const demo = state.demo;
+    if (!demo) return;
+    if (tiltState) {
+        stopTilt(true);
+        return;
+    }
+    const param = tiltParamOf(demo.info);
+    if (!param) return;
+    // Permission must be asked inside the tap, before anything else awaits.
+    const answer = await tilt.enable();
+    if (state.demo !== demo) {
+        tilt.disable();
+        return;
+    }
+    if (answer !== 'ok') {
+        notice(answer === 'denied'
+            ? 'Tilt needs permission to read the motion sensors. You can allow it in the browser settings.'
+            : 'This device cannot report its tilt.');
+        return;
+    }
+    tiltState = { param, before: demo.getParam(param.id), synced: 0 };
+    autoplay.stop();
+    updateExtras();
+});
+
+els.sound.addEventListener('click', () => {
+    sound.setEnabled(!sound.enabled);
+    updateExtras();
+});
+
+els.share.addEventListener('click', async () => {
+    const demo = state.demo, entry = state.entry;
+    if (!demo || !entry) return;
+    const url = shareUrl(demo, entry.id, { variant: state.variantAuto ? null : state.variant });
+    // The address bar shows the link too; replaceState fires no hashchange.
+    history.replaceState(null, '', url);
+    const ok = await copyText(url);
+    notice(ok ? 'Link copied. It opens this demo with this scene and these settings.'
+        : 'The link is in the address bar: copy it from there.');
+});
 
 /* ---- Keyboard (WEB-6) ---------------------------------------------------- */
 
@@ -604,7 +921,7 @@ function showFallback(title, text, retry) {
     els.retry.hidden = !retry;
     state.retry = retry;
     els.fallback.hidden = false;
-    els.poster.classList.remove('is-hidden');
+    if (els.poster.getAttribute('src')) els.poster.classList.remove('is-hidden');
 }
 
 function hideFallback() {
@@ -651,13 +968,46 @@ new IntersectionObserver((entries) => {
 function route() {
     const hash = location.hash;
     let id = demoIdFromHash(hash, DEMOS);
+    const { link } = parseHash(hash);
     if (id === null) {
         if (hash && hash !== '#' && state.entry) return;
         id = DEFAULT_DEMO;
     }
-    if (state.entry && state.entry.id === id) return;
     const entry = findDemo(id);
-    if (entry) open(entry);
+    if (!entry) return;
+    if (state.entry && state.entry.id === id) {
+        // The same demo with new settings: apply them without reloading it,
+        // unless they ask for another quality level.
+        if (!link || !state.demo) return;
+        if (link.variant && entry.variants && link.variant !== state.variant) {
+            open(entry, { variant: link.variant, auto: false, link });
+            return;
+        }
+        const demo = state.demo;
+        for (const p of demo.info.params) {
+            const d = touchScreen && typeof p.touch === 'number' ? p.touch : p.default;
+            demo.setParam(p.id, d);
+        }
+        const scene = applyLinkSettings(demo, link);
+        loadScene(scene);
+        return;
+    }
+    const known = link && link.variant && entry.variants && entry.variants.some((v) => v.id === link.variant);
+    open(entry, known ? { variant: link.variant, auto: false, link } : { link });
+}
+
+/**
+ * Set a share link's parameters and seed on a demo; returns the scene to load.
+ * @param {Demo} demo
+ * @param {import('./share.js').LinkState} link
+ */
+function applyLinkSettings(demo, link) {
+    for (const [id, v] of link.params) {
+        if (demo.paramById.has(id)) demo.setParam(id, v);
+    }
+    demo.seed = link.seed !== null ? link.seed : SEED;
+    if (link.scene !== null && demo.info.scenes.some((s) => s.id === link.scene)) return link.scene;
+    return demo.firstScene;
 }
 
 window.addEventListener('hashchange', () => {
