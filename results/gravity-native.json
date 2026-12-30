@@ -1,0 +1,15 @@
+{
+  "demo": "gravity",
+  "build": "native",
+  "commit": "4edbd5e",
+  "checks": [
+    {"name": "Energy error, Plummer sphere, 6144 stars, theta 0.7, 42 dynamical times", "measured": 0.0050014973182907112, "reference": 0, "error": 0.0050014973182907112, "tolerance": 0.10000000000000001, "unit": "%", "pass": true, "headline": true},
+    {"name": "Momentum change, galaxies of 512 stars, theta 0, 600 steps (of sum m|v|)", "measured": 5.4821864438705824e-16, "reference": 0, "error": 5.4821864438705824e-16, "tolerance": 9.9999999999999995e-07, "unit": "relative", "pass": true, "headline": false},
+    {"name": "Angular momentum change, same run (of sum m|r x v|)", "measured": 9.272463145192939e-16, "reference": 0, "error": 9.272463145192939e-16, "tolerance": 9.9999999999999995e-07, "unit": "relative", "pass": true, "headline": false},
+    {"name": "Two-body period (m 0.8 + 0.2, a 1, e 0.5) against Kepler's third law", "measured": 6.2834379736938342, "reference": 6.2831853071795862, "error": 4.0213124696357579e-05, "tolerance": 0.001, "unit": "relative", "pass": true, "headline": false},
+    {"name": "Median force error, theta 0.5, Plummer sphere of 6144 stars, against direct sums", "measured": 0.026035697479873381, "reference": 0, "error": 0.026035697479873381, "tolerance": 1, "unit": "%", "pass": true, "headline": false},
+    {"name": "Median force error, theta 0.5, two galaxies of 6144 stars, against direct sums", "measured": 0.01166118215323533, "reference": 0, "error": 0.01166118215323533, "tolerance": 1, "unit": "%", "pass": true, "headline": false},
+    {"name": "Tree at theta 0 against direct sums, worst relative difference, 1024 stars", "measured": 4.1525586674834943e-15, "reference": 0, "error": 4.1525586674834943e-15, "tolerance": 9.9999999999999998e-13, "unit": "relative", "pass": true, "headline": false},
+    {"name": "Figure-eight orbit: worst distance from the start after one period", "measured": 2.2479247312049016e-06, "reference": 0, "error": 2.2479247312049016e-06, "tolerance": 0.001, "unit": "length", "pass": true, "headline": false}
+  ]
+}
