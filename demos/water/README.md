@@ -52,12 +52,30 @@ One WebAssembly file per level (WAT-1): spacing is fixed at compile time by `-DF
 
 Every level keeps the time step in proportion to the spacing, so the stability margin is the same.
 Scenes are described in metres and keep their size; each is rounded to whole particles. The page
-chooses the level (SPEC 8.2: Medium with a mouse, Low on a touch screen). Speeds at Low and Medium
-have not been measured yet.
+chooses the level (SPEC 8.2: Medium with a mouse, Low on a touch screen).
+
+**Speed** (WAT-4; the `make bench` and `make bench-web` programs, 30 December 2026). Median time of
+one 60 Hz frame (`demo_advance(1/60)` plus `demo_frame`) over 600 frames after 120 warm-up frames,
+one pinned 5.4 GHz core of a Core Ultra 9 285H, WebAssembly in Node 22:
+
+| Level | Dam break, native | Dam break, WebAssembly | Falling drop, native | Falling drop, WebAssembly |
+|---|---|---|---|---|
+| Low | 1.27 ms | 2.31 ms | 1.37 ms | 2.55 ms |
+| Medium | 4.06 ms | 7.49 ms | 4.63 ms | 8.45 ms |
+| High | 9.68 ms | 17.3 ms | 10.6 ms | 19.0 ms |
+
+WebAssembly takes 1.8 times as long as native at every level (128-bit SIMD instead of AVX2, no FMA).
+Packing the frame, mirrored blobs included, costs at most 0.02 ms; water at rest costs no physics.
+The page allows the physics 10 ms per frame (`web/js/loop.js`), so on this laptop Low and Medium
+keep real time and High runs at about 0.55 times real time; on a busy machine Medium slows down too,
+and WAT-3 then drops a level. Holding Pour fills the tank to its capacity, and a frame then costs
+what that many particles cost (26 ms in WebAssembly at High, 8,192 particles); the pour itself, and
+drawing or erasing walls, add at most a few milliseconds while the stroke lasts.
 
 ## Controls
 
-**Scenes:** Dam break (default), Falling drop, Empty tank, Floating objects.
+**Scenes:** Dam break (default), Falling drop, Empty tank, Floating objects. The empty tank has no
+water, so loading it selects Pour; the page reads parameters back after a scene loads.
 
 **Tools** (parameter 0, the `tool_param`). Pointer 0 only (TCH-4); pouring and drawing run once per
 `demo_advance`, never once per event (IF-2).
@@ -107,7 +125,9 @@ device that is too slow (WAT-3).
 Sleep is on (WAT-8): once nothing has moved faster than the engine's threshold for a second, the
 physics stops until something disturbs it (a tool, a new particle or object, a gravity change). While
 the fluid sleeps and no pointer is down, `frame.changed` is 0; the frame on which it falls asleep is
-still drawn, because falling asleep zeroes every speed and so every colour.
+still drawn, because falling asleep zeroes every speed and so every colour. Every scene falls asleep
+at every level (simulated time, native, untouched): the dam break after 42 s at Low, 51 s at Medium
+and 69 s at High, the falling drop after 35, 45 and 44 s, the floating objects after 15, 18 and 19 s.
 
 ## Frame
 
@@ -164,7 +184,9 @@ through `water_load_engine_scene`; density is read from `water_fluid()`.
 
 Coarser water scores differently (SPEC 8.7). The tolerances are the engine's
 (`engines/fluid/tests/test_fluid.c`) at every level unless the table says otherwise, and none was
-chosen to make a level pass: **no check has been run yet.**
+chosen to make a level pass. **All 18 checks pass at every level, natively and in WebAssembly**
+(first run 30 December 2026); the measured values are below and, in full, in
+`results/water-<level>-<native|wasm>.json`.
 
 | Check | Low | Medium | High | Why |
 |---|---|---|---|---|
@@ -176,4 +198,20 @@ chosen to make a level pass: **no check has been run yet.**
 | Dam break: peak compression | 15% | 15% | 15% | New here (the engine only prints it). 1.5 times the 10% documented at High; at 15% the Tait pressure is 23 times its value at 1%, and the flow is no longer nearly incompressible |
 | Dam break: mean compression | 1% | 1% | 1% | New here: the engine's design goal of about 1% compression |
 | Dam break: energy, volume, particles, numbers, lists | as engine | as engine | as engine | Soundness checks with no spacing in them |
-| Sleep within 120 s | 120 s | 120 s | 120 s | The engine's limit. The sleep threshold itself scales with `sqrt(DX)` for the reason above (0.042, 0.035, 0.03 m/s), not yet tried at Low and Medium |
+| Sleep within 120 s | 120 s | 120 s | 120 s | The engine's limit. The sleep threshold itself scales with `sqrt(DX)` for the reason above (0.042, 0.035, 0.03 m/s) |
+
+**Measured** (30 December 2026, from `results/`; native first, WebAssembly in brackets where it differs.
+Splashes are chaotic and the two builds round differently, so values after the first impact drift apart):
+
+| Check | Low | Medium | High |
+|---|---|---|---|
+| Dam front, mean error, time aligned (headline) | 2.7% | 3.0% | 2.6% |
+| Dam front, worst error / mean without alignment | 5.0% / 6.4% | 5.0% / 8.4% | 4.4% / 9.6% |
+| Still: bottom pressure vs `rho g h` | +1.4% | +1.3% (+1.2%) | +1.5% (+1.4%) |
+| Still: largest compression | 0.24% | 0.24% | 0.25% |
+| Still: fastest particle | 0.003 m/s | 0.004 (0.005) m/s | 0.020 (0.013) m/s |
+| Still: surface | 1.201 m | 1.230 (1.231) m | 1.201 m |
+| Dam break: peak compression | 9.6% | 11.0% (7.6%) | 10.0% (12.2%) |
+| Dam break: mean compression, highest | 0.23% | 0.24% | 0.24% |
+| Dam break: settled volume | +3.9% | +2.4% | +1.5% (+1.6%) |
+| Sleep: the drop comes to rest after | 35 s | 45 (46) s | 44 (50) s |

@@ -15,7 +15,7 @@ Run from this folder. Builds go to `build*/` and the window programs to `fluid*`
 |---|---|
 | `make` / `make run` | Window program `./fluid` (High). Fetches raylib 6.2 into `third_party/raylib` the first time |
 | `make LEVEL=0` (or 1, 2) | Everything at that quality level, in `build-l<LEVEL>/`; program `fluid-l<LEVEL>` |
-| `make -j6 test` | 17 check groups, a few minutes. Add `LEVEL=n` for a level (thresholds there are not yet tuned) |
+| `make -j6 test` | 17 check groups, a few minutes. Add `LEVEL=n` for a level (all pass; free fall and pour-into-body are level-aware, see `README.md`) |
 | `make -j3 test-fine` | The spacing-dependent checks on the finer build (`-DFINE`) |
 | `make scalar` / `make test-scalar` | Build / test for CPUs without AVX2: no `-march`, `-mno-avx2`, `FLUID_REQUIRE_SCALAR` |
 | `make bench CPU=3` | Timing on one pinned core; `THREADS=4` for wall-clock timing with threads |

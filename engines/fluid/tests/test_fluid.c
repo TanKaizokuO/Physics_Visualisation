@@ -30,18 +30,34 @@ static float frand(void) { return (float)rand() / (float)RAND_MAX; }
 #else
 #define PER_HIGH (0.04f * 0.04f / VOL)
 #endif
+// The same for thresholds set by the time step: High's 1/3840 s over this level's
+// DT, exactly 1 at High and kept at 1 for FINE.
+#ifdef FINE
+#define DT_PER_HIGH 1.0
+#else
+#define DT_PER_HIGH (64.0 / STEPS_PER_FRAME)
+#endif
 static void run(Fluid *f, float seconds) {
     for (int k = 0, n = (int)(seconds / DT); k < n; k++) fluid_step(f);
 }
 
+// fluid_step integrates with the acceleration of the previous step's force pass,
+// and a new particle starts with none, so it falls one step late: after n steps
+// it has fallen g DT^2 n (n - 1) / 2, short of theory by 1/n = DT / t. That is
+// 0.052% at High (the threshold leaves twice that) and 0.104% at Low, so the
+// threshold scales with DT: 0.1% at High, 0.13% at Medium, 0.2% at Low.
 static void test_free_fall(Fluid *f) {
     puts("free fall");
     fluid_clear(f);
     fluid_add(f, 4, 4, 0, 0, 0);
     run(f, 0.5f);
     double t = (double)f->steps * DT, want = 0.5 * 9.81 * t * t, got = 4.0 - (double)f->y[0];
-    printf("  fell %.5f m, theory %.5f m\n", got, want);
-    check("within 0.1% of theory", fabs(got / want - 1) < 1e-3);
+    const double tol = 1e-3 * DT_PER_HIGH;
+    printf("  fell %.5f m, theory %.5f m, one step late would be %.5f m\n", got, want,
+           want * (1.0 - 1.0 / (double)f->steps));
+    char name[64];
+    snprintf(name, sizeof name, "within %.2g%% of theory", 100.0 * tol);
+    check(name, fabs(got / want - 1) < tol);
 }
 
 static void test_neighbors(Fluid *f) {
@@ -640,7 +656,18 @@ static void test_body_api(Fluid *f) {
     pour(f, 2, 0.6f, 0.3f);
     int wall = f->nw;
     wall_paint(f, 2, 0.6f, 0.1f);
-    check("pour and draw stay out of bodies", f->nf == n && f->nw == wall);
+    // The brush overhangs the box by 0.1 m. At High every spot of its lattice there
+    // is still under water, so nothing at all may be poured, as the engine always
+    // checked. At Low the lattice row above the box lands exactly on the row of
+    // water the box removed (half a spacing above its top, where rounding decides
+    // removal), and the next row is a full spacing away, so pour rightly refills it.
+    // What must hold at every level: nothing is poured inside a body or the
+    // half-spacing margin that body_add clears around it (less float rounding).
+    int poured_inside = 0;
+    for (int i = n; i < f->nf; i++)
+        poured_inside += body_sdf(f, 0, f->x[i], f->y[i]) < 0.5f * DX * (1.0f - 1e-4f);
+    check("pour and draw stay out of bodies",
+          poured_inside == 0 && (PER_HIGH != 1.0f || f->nf == n) && f->nw == wall);
 
     body_add_ball(f, 6, 2, 0.2f, 0.5f);
     body_add_box(f, 4, 2, 0.3f, 0.3f, 0, 0.5f);

@@ -99,13 +99,20 @@ GCC 13 the physics files compile to the same machine code as the original engine
   their size at every level. The Martin & Moyce column keeps its exact 2:1 shape.
 - Capacities scale with the particle area: every level holds the same volume of
   water. Sleep's speed threshold scales with the square root of the spacing.
-- The checks in `make test` were tuned at High. With `LEVEL=0` or `1` their
-  particle-count thresholds scale with the particle area, but they have not been
-  run yet. The water demo's own checks (`demos/water/test.c`) cover all three
-  levels.
+- The checks in `make test` were tuned at High, and all 17 groups pass at every
+  level (`make test LEVEL=0`, `LEVEL=1`). Particle-count thresholds scale with the
+  particle area. Two checks needed a reason to differ below High, written next to
+  them in `tests/test_fluid.c`:
+  - *Free fall* scales its 0.1% with the time step (0.13% Medium, 0.2% Low). A new
+    particle has no acceleration on its first step, so it falls exactly one step
+    late, short of theory by `DT / t`: 0.052% at High, 0.104% at Low.
+  - *Pour stays out of bodies* allows pour to refill, outside a body's margin, the
+    row of water the body removed at exactly half a spacing from its side, which the
+    brush's lattice lands on at Low. At High it still requires that nothing is poured.
+  The water demo's own checks (`demos/water/test.c`) cover all three levels too.
 
-**Low and Medium are not yet measured:** no timing or accuracy number below
-applies to them.
+**Low and Medium timings are not yet measured:** no timing number below applies
+to them.
 
 ## Measured
 
@@ -135,11 +142,13 @@ Eight floating bodies (600 particles) in a settled 6,000-particle pool add about
 
 The dam front matches Martin & Moyce (1952) to 2.6% on average, with time aligned
 at Z = 1.44 as in their Table 2. Without that alignment the difference is 9.6%.
+At Low it matches to 2.7% (6.4% unaligned) and at Medium to 3.0% (8.4%); the
+falling drop goes to sleep after 35 s at Low, 45 s at Medium and 44 s at High.
 
 ## Known limits
 
 - Single particles can reach about 10% compression for a moment in hard impacts.
 - If physics exceeds its budget, the fluid slows down instead of dropping frames.
 - `-march=native` ties the binary to the CPU it was built on; `make scalar`
-  builds one that runs on any x86-64 CPU. The scalar build has been compiled but
-  not yet run.
+  builds one that runs on any x86-64 CPU. All 17 check groups pass on it
+  (`make test-scalar`).

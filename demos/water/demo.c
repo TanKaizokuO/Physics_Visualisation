@@ -186,7 +186,13 @@ int demo_init(uint32_t seed, int scene)
     case WATER_DAM:   scene_load(&sim, SCENE_DAM); break;
     case WATER_DROP:  scene_load(&sim, SCENE_DROP); break;
     case WATER_FLOAT: scene_load(&sim, SCENE_FLOAT); break;
-    default:          fluid_clear(&sim); break; /* empty tank, walls only */
+    default:
+        /* The empty tank, walls only. There is nothing to push, so it selects
+         * Pour: a first touch fills the tank, and the tool hint says so (the page
+         * reads the parameters back after every scene load). */
+        fluid_clear(&sim);
+        demo_kit_param_set(params, WATER_PARAMS, WATER_P_TOOL, WATER_T_POUR);
+        break;
     }
     restart();
     return 1;

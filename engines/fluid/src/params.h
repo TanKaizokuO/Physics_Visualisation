@@ -105,8 +105,8 @@
 // second. Settled water never stops completely: what is left is discretisation
 // noise, whose natural speed is that of a gravity wave one particle long,
 // sqrt(g DX). So the levels scale the threshold with sqrt(DX / 0.04). It stays
-// 0.03 m/s, the value the engine was tested with, at High and FINE; the Low and
-// Medium values have not been tried yet.
+// 0.03 m/s, the value the engine was tested with, at High and FINE. With the Low
+// and Medium values the falling drop sleeps after 35 s and 45 s (44 s at High).
 #define SLEEP_STEPS (60 * STEPS_PER_FRAME)   // one second
 
 // Counted in particles, so the walls are 3 DX thick at every spacing: more than
