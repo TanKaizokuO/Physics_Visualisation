@@ -114,3 +114,48 @@ void pend_bobs(const PendParams *p, const PendState *s, double xy[4])
     xy[2] = xy[0] + p->l2 * sin(s->th2);
     xy[3] = xy[1] - p->l2 * cos(s->th2);
 }
+
+void pend_bob_motion(const PendParams *p, const PendState *s, double vel[4], double acc[4])
+{
+    double a1, a2;
+    pend_accel(p, s, &a1, &a2);
+    /* Bob 1 at L1 (sin th1, -cos th1): velocity L1 w1 (cos th1, sin th1);
+     * acceleration L1 a1 (cos th1, sin th1) + L1 w1^2 (-sin th1, cos th1),
+     * the tangential and the centripetal part. Bob 2 adds the same terms of
+     * its own rod to bob 1's motion. */
+    const double c1 = cos(s->th1), s1 = sin(s->th1);
+    vel[0] = p->l1 * s->w1 * c1;
+    vel[1] = p->l1 * s->w1 * s1;
+    acc[0] = p->l1 * (a1 * c1 - s->w1 * s->w1 * s1);
+    acc[1] = p->l1 * (a1 * s1 + s->w1 * s->w1 * c1);
+    if (p->arms == 1) {
+        vel[2] = vel[0];
+        vel[3] = vel[1];
+        acc[2] = acc[0];
+        acc[3] = acc[1];
+        return;
+    }
+    const double c2 = cos(s->th2), s2 = sin(s->th2);
+    vel[2] = vel[0] + p->l2 * s->w2 * c2;
+    vel[3] = vel[1] + p->l2 * s->w2 * s2;
+    acc[2] = acc[0] + p->l2 * (a2 * c2 - s->w2 * s->w2 * s2);
+    acc[3] = acc[1] + p->l2 * (a2 * s2 + s->w2 * s->w2 * c2);
+}
+
+double pend_period_exact(const PendParams *p, double amplitude)
+{
+    const double pi = 3.14159265358979323846;
+    amplitude = fabs(amplitude);
+    if (!(amplitude < pi)) return 0.0;
+    /* K(k) = pi / (2 AGM(1, sqrt(1 - k^2))); about 5 rounds reach double
+     * precision, and the cap only guards against a value that never settles. */
+    const double k = sin(0.5 * amplitude);
+    double a = 1.0, b = sqrt(1.0 - k * k);
+    for (int i = 0; i < 32 && fabs(a - b) > 1e-15 * a; i++) {
+        const double an = 0.5 * (a + b);
+        b = sqrt(a * b);
+        a = an;
+    }
+    const double kk = pi / (a + b);
+    return 4.0 * sqrt(p->l1 / p->g) * kk;
+}

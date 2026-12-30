@@ -13,7 +13,7 @@ nothing.
 | File | What |
 |---|---|
 | `optics.h`, `optics.c` | The tracer: shapes, intersections, Fresnel, the splitting tree |
-| `demo.c` | The `shared/demo.h` adapter: scenes, tools, parameters, layers |
+| `demo.c` | The `shared/demo.h` adapter: scenes, tools, parameters, layers, charts, equations, overlay, autoplay |
 | `test.c` | Physics checks; writes `results/optics-<build>.json` |
 | `demo.mk` | Build settings: no engine, 16 MB of WebAssembly memory |
 
@@ -97,8 +97,10 @@ parameter, on the same curve.
   up to white. Glass is a `DEMO_TRIANGLES` fan (arcs cut into 3.75° pieces)
   with `DEMO_PAL_MATERIAL` entry 5 in `GHOST` style, outlined with lines. The
   light is a `DEMO_FLAG_RING` point whose radius line points along the beam,
-  plus a short line for its exit window. Units are centimetres; the view is
-  32 × 18 cm.
+  plus a short line for its exit window. With the inside view on, two more
+  `DEMO_LINES` layers follow: the normals (mono, dashed) and the reflected and
+  refracted stubs (`DEMO_PAL_STRESS`, value 1 red, 0 green). Units are
+  centimetres; the view is 32 × 18 cm.
 - **Tools.** *Move* drags the light or a piece of glass. *Rotate* turns a
   piece about its origin, or aims the light at the pointer when the press is
   on the light or on empty space. The right mouse button always turns. A
@@ -108,6 +110,53 @@ parameter, on the same curve.
   `demo_advance` (IF-2). The *Reset* action puts the scene back as it was
   loaded but leaves the clock running, since `sim_time` counts from
   `demo_init` (`shared/demo.h`).
+
+## Proof charts, metrics and inside view
+
+Each change traces the centre line of the beam once more, on its own, at the reference wavelength
+(the d line, 587.56 nm, for white light; the chosen colour otherwise), with every branch kept to
+three surfaces, and measures it from its segments alone, as `test.c` does:
+
+- **Incidence** and **Reflected**: at the surface the scene is about. That is where the beam
+  enters glass, except in the total internal reflection scene, where it is the flat face met
+  from inside. Reflected is the reflected segment's power over the incoming one, in %.
+- **Deviation** and **Deviation, Snell**: when the beam enters one flat face and leaves straight
+  through another, the angle between the ray coming in and the ray going out, and the value
+  δ = θᵢ + asin(n sin(A − asin(sin θᵢ / n))) − A for those two faces (A is the angle between them,
+  0 for parallel faces, and θᵢ is signed towards their meeting point). Both stay 0 through a
+  curved face or after a total reflection, where that formula does not apply.
+
+Charts, swept with single traced rays at the same wavelength after every change (180 rays, about
+0.2 ms). The current beam is marked on the measured curve by a vertical stem (three points at one
+x: up, down to the foot, up again). Nothing depends on the wall clock.
+
+| Scene | Chart | Traced | Reference |
+|---|---|---|---|
+| Prism | Prism deviation | Rays at the midpoint of the face the beam enters, incidence 0°–89.5° in 0.5° steps towards the apex, kept when they leave through the face the beam leaves by; deviation between the entering and leaving segments | Snell's law for those two faces, δ(θᵢ) above, where the second face lets light out (from about 29° at n = 1.5168) |
+| Total internal reflection | Reflection at the flat face | Rays aimed at the centre of the flat face, so they enter the curved side square on and meet the flat face from inside at 0°–89.5°; reflected over arriving power | The Fresnel equations for unpolarised light written out in `demo.c` (not the tracer's `opt_fresnel`), 100% past the critical angle |
+
+The prism chart follows the faces the beam crosses; if the beam stops crossing two flat faces
+(missing the prism, or reflected inside), it keeps the last faces it had, without the stem. The
+lens and glass block scenes have no chart.
+
+Equations shown with live metrics:
+
+| Equation | Metrics |
+|---|---|
+| n₁ sin θ₁ = n₂ sin θ₂ | Index, incidence |
+| δ = θ₁ + asin(n sin(A − asin(sin θ₁ / n))) − A | Incidence, deviation, deviation by Snell |
+| R = ½(Rₛ + Rₚ), Rₛ = ((n₁cos θ₁ − n₂cos θ₂)/(n₁cos θ₁ + n₂cos θ₂))² | Reflected, critical angle |
+
+**Inside view** (*Normals and strengths*, an overlay toggle): at every surface a ray meets with at
+least 2% of its source's power, the surface normal (dashed, 0.9 cm each side) and two stubs along
+the reflected (red) and refracted (green) rays, each STUB_LEN × √(share) long with STUB_LEN =
+1.6 cm, the share being the Fresnel split of that ray's own s and p power. A total reflection
+shows one full-length red stub. For white light only the band nearest the d line is marked, since
+32 colours would draw the same marks; at most 256 surfaces.
+
+**Autoplay** (first scene, 8.5 s loop): drags the light up and back with *Move* (the beam shifts
+but its incidence does not change), then turns the prism with the right button 15° each way and
+back, so the stem on the deviation chart runs from about 34° to 62° through the minimum.
 
 ## Scenes
 
@@ -139,6 +188,9 @@ dispersion: n = 1.5168 at every wavelength.
 | Energy | Powers on the reflected and refracted segments over the incoming power, for s and p light separately, at 10 angles from air (with Brewster's 56.6°) and 7 from glass (with 33.4°) | R + T = 100% | 0.0001% |
 | 32 surfaces | A ray inside a glass disc with sin i = 4/5 reflects totally for ever | Stops after 32 surfaces | exact |
 | 0.5% cut | A ray through a slab with the demo's settings | Weakest drawn ray ≥ 0.5%, and some branch cut | exact |
+| Live charts | The demo's prism and total internal reflection scenes through the interface: both series filled, every point finite | 0 bad points | exact |
+| Live prism chart | Every traced point on the deviation chart (stem excluded) | 60° prism, δ = i + asin(n sin(60° − asin(sin i / n))) − 60°, worked out in the test with n = 1.5168 as a float | 0.01° |
+| Live flat-face chart | Every traced point on the reflection chart (stem excluded) | Fresnel equations for unpolarised light, worked out in the test | 0.001 percentage points |
 
 The lens uses the **thick-lens** form, because the thin-lens formula puts the
 focus of the biconvex test lens nearly 2% too close. That form is exact for rays near the

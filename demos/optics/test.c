@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "demo.h"
 #include "optics.h"
 #include "results.h"
 
@@ -455,6 +456,78 @@ static double check_strength_rule(int *cut)
     return weakest * 100.0;
 }
 
+/* ---- Check 7: the live charts -----------------------------------------------------------------
+ * Through the interface, as the page shows them. Prism scene: the deviation
+ * chart's two series must be filled and finite, and every traced point must
+ * match the deviation of a 60 degree prism worked out here, independently:
+ * delta = i + asin(n sin(60 - asin(sin i / n))) - 60, with n the demo's
+ * index at the d line (the parameter, 1.5168 as a float), to the 0.01 degree
+ * of the minimum-deviation check. The stem marking the current beam is three
+ * points at one x (up, down, up); points that share their x with a
+ * neighbour are not part of the curve and are skipped. Total internal
+ * reflection scene: the flat-face chart filled and finite, and every traced
+ * point against the Fresnel equations for unpolarised light worked out here,
+ * to 0.001 percentage points. Returns the number of bad points; *points
+ * counts those compared. */
+static int on_stem(const DemoSeries *sr, int j)
+{
+    const float x = sr->data[2 * j];
+    return (j > 0 && sr->data[2 * (j - 1)] == x) || (j + 1 < sr->count && sr->data[2 * (j + 1)] == x);
+}
+
+static double check_live_charts(long *points, double *worst_dev, double *worst_refl)
+{
+    const double n = (double)1.5168f;
+    long bad = 0;
+    *points = 0;
+    *worst_dev = 0.0;
+    *worst_refl = 0.0;
+    for (int pass = 0; pass < 2; pass++) {
+        const int demo_scene = pass == 0 ? 0 : 3; /* Prism, Total internal reflection */
+        if (!demo_init(1, demo_scene)) return 1e9;
+        demo_advance(1.0f / 60.0f, 0.0f);
+        const DemoFrame *f = demo_frame();
+        if (f->chart_count != 1 || f->charts[0].info != pass || f->charts[0].series_count != 2) {
+            printf("     live charts: scene %d sends %d charts\n", demo_scene, (int)f->chart_count);
+            bad++;
+            continue;
+        }
+        const DemoSeries *meas = &f->charts[0].series[0], *ref = &f->charts[0].series[1];
+        if (meas->count < 50 || ref->count < 50) {
+            printf("     live charts: scene %d series have %d and %d points\n", demo_scene, (int)meas->count,
+                   (int)ref->count);
+            bad++;
+        }
+        for (int k = 0; k < 2; k++) {
+            const DemoSeries *sr = &f->charts[0].series[k];
+            for (int j = 0; j < 2 * sr->count; j++)
+                if (!isfinite(sr->data[j])) bad++;
+        }
+        for (int j = 0; j < meas->count; j++) {
+            if (on_stem(meas, j)) continue;
+            const double x = (double)meas->data[2 * j] * DEG, y = meas->data[2 * j + 1];
+            (*points)++;
+            if (pass == 0) {
+                const double e = asin(n * sin(60.0 * DEG - asin(sin(x) / n)));
+                const double dev = (x + e - 60.0 * DEG) / DEG;
+                const double err = fabs(y - dev);
+                if (!(err <= *worst_dev)) *worst_dev = err;
+            } else {
+                const double ci = cos(x), st = n * sin(x);
+                double r = 1.0;
+                if (st < 1.0) {
+                    const double ct = sqrt(1.0 - st * st);
+                    const double rs = (n * ci - ct) / (n * ci + ct), rp = (ci - n * ct) / (ci + n * ct);
+                    r = 0.5 * (rs * rs + rp * rp);
+                }
+                const double err = fabs(y - 100.0 * r);
+                if (!(err <= *worst_refl)) *worst_refl = err;
+            }
+        }
+    }
+    return (double)bad;
+}
+
 /* ---- Main ------------------------------------------------------------------------------------------- */
 
 int main(void)
@@ -501,6 +574,16 @@ int main(void)
     double short_by = weakest < 0.5 ? 0.5 - weakest : 0.0;
     results_check("Stopping rule: weakest drawn ray (0.5% cut-off)", weakest, 0.5, short_by, 0.0, "%",
                   weakest >= 0.5 && cut, 0);
+
+    long chart_points = 0;
+    double worst_dev = 0.0, worst_refl = 0.0;
+    double chart_bad = check_live_charts(&chart_points, &worst_dev, &worst_refl);
+    results_check("Live charts: prism and flat-face series filled, every point finite", (double)chart_points,
+                  0.0, chart_bad, 0.0, "bad points", chart_bad == 0.0 && chart_points > 100, 0);
+    results_check("Live prism chart: traced deviation vs 60 deg prism formula (max error)", worst_dev, 0.0,
+                  worst_dev, 0.01, "deg", worst_dev <= 0.01 && chart_points > 0, 0);
+    results_check("Live flat-face chart: traced reflection vs Fresnel, unpolarised (max error)", worst_refl,
+                  0.0, worst_refl, 0.001, "% points", worst_refl <= 0.001 && chart_points > 0, 0);
 
     return results_end();
 }

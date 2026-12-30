@@ -12,6 +12,13 @@
  *   - demo_frame packs only live items (IF-3), and reports changed = 0 when
  *     nothing has moved since the last frame.
  * The steps are much shorter than 1/60 s, so no blending is needed (TIME-4).
+ *
+ * Interface version 2 adds live proof charts (energy drift against time; the
+ * phase portrait on its exact energy contour, the two angles, or how fast the
+ * copies drift apart), equations with live values, "Inside view" overlays
+ * (velocity and net force arrows) and an autoplay script for the first scene.
+ * Chart samples are taken in step_once, every so many fixed steps, so they
+ * depend only on the simulated time, never on the wall clock.
  */
 #include <math.h>
 #include <stdint.h>
@@ -44,13 +51,28 @@
 #define COPY_WIDTH    0.012f
 #define TRAIL_WIDTH   0.02f
 #define PIVOT_RADIUS  0.035f
-#define PICK_FRACTION 0.15  /* grab radius as a share of the full reach     */
-#define PICK_MIN      0.12
+#define ARROW_WIDTH   0.022f
+#define VEL_SCALE     0.12  /* s: a velocity arrow is v * 0.12 s long          */
+#define FORCE_SCALE   0.35  /* m: a net force of one bob weight is 0.35 m long */
+
+/* Charts. Samples are counted in fixed steps from the last release. */
+#define ENERGY_CAP    1024  /* energy drift: the whole run, thinned (THIN)    */
+#define ENERGY_RATE   30.0  /* samples per simulated second                   */
+#define PHASE_CAP     512   /* phase portrait: the last 8.5 s (SCROLL)        */
+#define PHASE_RATE    60.0
+#define ANGLE_CAP     600   /* angles of the double pendulum: the last 10 s   */
+#define ANGLE_RATE    60.0
+#define SPREAD_CAP    1024  /* spread of the copies: the whole run (THIN)     */
+#define SPREAD_RATE   30.0
+#define CONTOUR_N     96    /* points per branch of the exact energy contour  */
 
 enum { SCENE_SINGLE, SCENE_DOUBLE, SCENE_MANY, SCENE_COUNT };
-enum { P_L1, P_L2, P_M1, P_M2, P_GRAVITY, P_DAMPING, P_SPREAD, P_COPIES, P_COUNT };
+enum { P_L1, P_L2, P_M1, P_M2, P_GRAVITY, P_DAMPING, P_SPREAD, P_COPIES, P_SHOW_VEL, P_SHOW_FORCE,
+       P_COUNT };
 enum { A_CLEAR_TRAIL, A_STOP, A_COUNT };
-enum { M_ENERGY, M_COPIES, M_PHYSICS, M_COUNT };
+enum { M_ENERGY, M_COPIES, M_PHYSICS, M_ENERGY_J, M_PERIOD, M_PERIOD_EXACT, M_SPREAD, M_COUNT };
+/* Indexes into the "charts" list of INFO. */
+enum { C_ENERGY, C_PHASE, C_ANGLES, C_SPREAD };
 enum { DRAG_NONE = -1, DRAG_UPPER = 0, DRAG_LOWER = 1 };
 
 /* Must match the "params" list in INFO below, entry for entry. */
@@ -64,13 +86,15 @@ static DemoParam params[P_COUNT] = {
     [P_DAMPING] = { 0.0f,   2.0f,    0.0f,    0.0f,    0,      0 },
     [P_SPREAD]  = { 1e-4f,  1.0f,    1e-3f,   1e-3f,   1,      0 }, /* degrees, all copies */
     [P_COPIES]  = { 2.0f,   2000.0f, 500.0f,  500.0f,  1,      1 },
+    [P_SHOW_VEL]   = { 0.0f, 1.0f,   0.0f,    0.0f,    0,      1 }, /* overlay */
+    [P_SHOW_FORCE] = { 0.0f, 1.0f,   0.0f,    0.0f,    0,      1 }, /* overlay */
 };
 
 static const char INFO[] =
     "{\"abi\":2,\"id\":\"pendulum\",\"name\":\"Pendulums\","
     "\"summary\":\"A double pendulum drawing a glowing trail, and hundreds of copies that start "
     "together and then scatter.\","
-    "\"hint\":\"Drag a bob to choose where it starts\","
+    "\"hint\":\"Drag to move the nearest bob, then let go\","
     "\"about\":\"Point masses on rigid, massless rods hang from a fixed pivot. Their equations of "
     "motion come from the Lagrangian; the angles and angular speeds are kept in double precision "
     "and stepped with the classical fourth-order Runge-Kutta method 960 times a second (480 in the "
@@ -98,11 +122,38 @@ static const char INFO[] =
     "{\"id\":6,\"name\":\"Starting difference\",\"kind\":\"range\",\"unit\":\"\\u00b0\","
     "\"min\":0.0001,\"max\":1,\"step\":0.0001,\"default\":0.001,\"restart\":true},"
     "{\"id\":7,\"name\":\"Copies\",\"kind\":\"range\",\"unit\":\"\",\"min\":2,\"max\":2000,"
-    "\"step\":1,\"default\":500,\"restart\":true}],"
+    "\"step\":1,\"default\":500,\"restart\":true},"
+    "{\"id\":8,\"name\":\"Velocity arrows\",\"kind\":\"toggle\",\"default\":0,\"overlay\":true},"
+    "{\"id\":9,\"name\":\"Net force arrows\",\"kind\":\"toggle\",\"default\":0,\"overlay\":true}],"
     "\"tool_param\":-1,\"tools\":[],"
     "\"actions\":[{\"id\":0,\"name\":\"Clear trail\"},{\"id\":1,\"name\":\"Stop\"}],"
     "\"metrics\":[{\"name\":\"Energy change\",\"unit\":\"%\"},{\"name\":\"Copies\",\"unit\":\"\"},"
-    "{\"name\":\"Physics\",\"unit\":\"ms\"}]}";
+    "{\"name\":\"Physics\",\"unit\":\"ms\"},{\"name\":\"Energy\",\"unit\":\"J\"},"
+    "{\"name\":\"Period, measured\",\"unit\":\"s\"},{\"name\":\"Period, exact\",\"unit\":\"s\"},"
+    "{\"name\":\"Spread of the copies\",\"unit\":\"rad\"}],"
+    "\"charts\":["
+    "{\"title\":\"Energy drift\",\"x\":\"Time since release (s)\","
+    "\"y\":\"Energy change (% of scale)\",\"series\":[\"Measured\",\"Exact: constant\"]},"
+    "{\"title\":\"Phase portrait\",\"x\":\"Angle \\u03b8 (rad)\","
+    "\"y\":\"Angular speed \\u03c9 (rad/s)\",\"series\":[\"Measured\",\"Exact energy contour\"]},"
+    "{\"title\":\"Angles\",\"x\":\"Time (s)\",\"y\":\"Angle (rad)\","
+    "\"series\":[\"Upper arm \\u03b8\\u2081\",\"Lower arm \\u03b8\\u2082\"]},"
+    "{\"title\":\"Copies drift apart\",\"x\":\"Time since release (s)\","
+    "\"y\":\"log\\u2081\\u2080 spread (rad)\",\"series\":[\"Measured\"]}],"
+    "\"equations\":["
+    "{\"text\":\"E = \\u03a3 \\u00bd m v\\u00b2 + \\u03a3 m g y   (constant when b = 0)\","
+    "\"metrics\":[3,0]},"
+    "{\"text\":\"T = 4 \\u221a(L/g) \\u00b7 K(sin(\\u03b8\\u2080/2))   (one arm, any swing)\","
+    "\"metrics\":[4,5]},"
+    "{\"text\":\"\\u03b4(t) \\u2248 \\u03b4\\u2080 \\u00b7 e^(\\u03bbt)   (chaos: copies drift apart)\","
+    "\"metrics\":[6]}],"
+    "\"autoplay\":{\"loop_s\":8,\"keys\":["
+    "{\"t\":0,\"x\":0.35,\"y\":-0.75,\"b\":0},"
+    "{\"t\":0.5,\"x\":0.35,\"y\":-0.75,\"b\":1},"
+    "{\"t\":1.6,\"x\":-0.95,\"y\":0.25,\"b\":1},"
+    "{\"t\":2.0,\"x\":-0.95,\"y\":0.25,\"b\":1},"
+    "{\"t\":2.05,\"x\":-0.95,\"y\":0.25,\"b\":0},"
+    "{\"t\":8,\"x\":-0.95,\"y\":0.25,\"b\":0}]}}";
 
 static struct {
     int        scene;  /* -1 until the first demo_init                       */
@@ -124,6 +175,16 @@ static struct {
     int   trail_every;         /* steps between samples                      */
     int   trail_tick;
 
+    /* Charts and the measured period. Counted in fixed steps since the last
+     * release, so every sample is a whole number of steps: nothing here reads
+     * the wall clock. */
+    long   steps;        /* fixed steps since the last release                */
+    int    every_energy, every_phase, every_angle, every_spread; /* steps per sample */
+    double last_cross;   /* time of the last downward zero crossing of th1, s; <0: none */
+    double period;       /* measured period, s; 0 until two crossings         */
+    double spread_rms;   /* RMS distance of the copies from the middle one, rad */
+    float  last_phase_th; /* last phase-portrait angle, to spot a wrap        */
+
     int       dirty; /* something moved since the last demo_frame            */
     DemoFrame frame;
 } g = { .scene = -1, .drag = DRAG_NONE };
@@ -133,6 +194,23 @@ static float trail_buf[TRAIL_LEN * DEMO_LINE_FLOATS];
 static float rod_buf[2 * MAX_COPIES * DEMO_LINE_FLOATS];
 static float bob_buf[2 * MAX_COPIES * DEMO_POINT_FLOATS];
 static float pivot_buf[DEMO_POINT_FLOATS];
+/* Arrows: shaft and two head strokes per bob, two bobs. */
+static float vel_buf[2 * 3 * DEMO_LINE_FLOATS];
+static float force_buf[2 * 3 * DEMO_LINE_FLOATS];
+
+/* Chart data, all static (MEM-2). */
+static float energy_xy[2 * ENERGY_CAP];
+static float phase_xy[2 * PHASE_CAP];
+static float th1_xy[2 * ANGLE_CAP];
+static float th2_xy[2 * ANGLE_CAP];
+static float spread_xy[2 * SPREAD_CAP];
+static float contour_xy[2 * (2 * CONTOUR_N + 1)];
+static float zero_xy[4];
+static DemoKitTrace tr_energy = { energy_xy, ENERGY_CAP, 0, DEMO_KIT_TRACE_THIN, 1, 0 };
+static DemoKitTrace tr_phase = { phase_xy, PHASE_CAP, 0, DEMO_KIT_TRACE_SCROLL, 1, 0 };
+static DemoKitTrace tr_th1 = { th1_xy, ANGLE_CAP, 0, DEMO_KIT_TRACE_SCROLL, 1, 0 };
+static DemoKitTrace tr_th2 = { th2_xy, ANGLE_CAP, 0, DEMO_KIT_TRACE_SCROLL, 1, 0 };
+static DemoKitTrace tr_spread = { spread_xy, SPREAD_CAP, 0, DEMO_KIT_TRACE_THIN, 1, 0 };
 
 /* ---- Helpers ------------------------------------------------------------ */
 
@@ -147,6 +225,103 @@ static double copy_offset(int i)
 {
     if (g.copies < 2) return 0.0;
     return g.spread * ((double)i / (double)(g.copies - 1) - 0.5);
+}
+
+/* Angle wrapped into [-pi, pi). */
+static double wrap_pi(double a)
+{
+    return a - 2.0 * PI * floor((a + PI) / (2.0 * PI));
+}
+
+static double since_release(void)
+{
+    return (double)g.steps * g.stepper.dt;
+}
+
+static double energy_change_percent(void)
+{
+    return (pend_energy(&g.pp, &g.s[0]) - g.e0) / pend_energy_scale(&g.pp) * 100.0;
+}
+
+/* RMS distance in (th1, th2) of every copy from the middle copy, each
+ * difference wrapped, so copies a whole turn apart count as together. */
+static double copies_spread(void)
+{
+    if (g.copies < 2) return 0.0;
+    const PendState *mid = &g.s[g.copies / 2];
+    double sum = 0.0;
+    for (int i = 0; i < g.copies; i++) {
+        const double d1 = wrap_pi(g.s[i].th1 - mid->th1), d2 = wrap_pi(g.s[i].th2 - mid->th2);
+        sum += d1 * d1 + d2 * d2;
+    }
+    return sqrt(sum / g.copies);
+}
+
+static void sample_energy(void)
+{
+    demo_kit_trace_push(&tr_energy, (float)since_release(), (float)energy_change_percent());
+}
+
+static void sample_phase(void)
+{
+    const float th = (float)wrap_pi(g.s[0].th1);
+    /* A wrap from +pi to -pi would draw a line across the whole chart: the
+     * pendulum has gone over the top, so start the portrait again. */
+    if (tr_phase.count > 0 && fabsf(th - g.last_phase_th) > (float)PI) demo_kit_trace_reset(&tr_phase);
+    g.last_phase_th = th;
+    demo_kit_trace_push(&tr_phase, th, (float)g.s[0].w1);
+}
+
+static void sample_angles(void)
+{
+    const float t = (float)g.stepper.sim_time;
+    demo_kit_trace_push(&tr_th1, t, (float)wrap_pi(g.s[0].th1));
+    demo_kit_trace_push(&tr_th2, t, (float)wrap_pi(g.s[0].th2));
+}
+
+static void sample_spread(void)
+{
+    g.spread_rms = copies_spread();
+    const double r = g.spread_rms > 1e-12 ? g.spread_rms : 1e-12;
+    demo_kit_trace_push(&tr_spread, (float)since_release(), (float)log10(r));
+}
+
+/* Steps between samples at `rate` per simulated second, at least 1. */
+static int every(double rate)
+{
+    int n = (int)floor(1.0 / (rate * g.stepper.dt) + 0.5);
+    return n < 1 ? 1 : n;
+}
+
+/* A new start: the energy reference, the period and the run charts begin
+ * again from the state as it is now. The angle trace runs on in sim time. */
+static void charts_restart(void)
+{
+    g.steps = 0;
+    g.last_cross = -1.0;
+    g.period = 0.0;
+    demo_kit_trace_reset(&tr_energy);
+    demo_kit_trace_reset(&tr_phase);
+    demo_kit_trace_reset(&tr_spread);
+    sample_energy();
+    if (g.scene == SCENE_SINGLE) sample_phase();
+    if (g.scene == SCENE_MANY) sample_spread();
+}
+
+/* Root in [0, 1] of the cubic Hermite polynomial through (0, ya) and (1, yb)
+ * with slopes da and db per unit u; ya > 0 >= yb. The same interpolant as the
+ * period check in test.c: accurate to O(h^4), like the integration. */
+static double hermite_root(double ya, double da, double yb, double db)
+{
+    double lo = 0.0, hi = 1.0;
+    for (int i = 0; i < 60; i++) {
+        const double u = 0.5 * (lo + hi), u2 = u * u, u3 = u2 * u;
+        const double v = (2.0 * u3 - 3.0 * u2 + 1.0) * ya + (u3 - 2.0 * u2 + u) * da +
+                         (-2.0 * u3 + 3.0 * u2) * yb + (u3 - u2) * db;
+        if (v > 0.0) lo = u;
+        else hi = u;
+    }
+    return 0.5 * (lo + hi);
 }
 
 static void trail_clear(void)
@@ -183,7 +358,10 @@ static void load_params(void)
     const int energy_changed = np.l1 != g.pp.l1 || np.l2 != g.pp.l2 || np.m1 != g.pp.m1 ||
                                np.m2 != g.pp.m2 || np.g != g.pp.g || np.arms != g.pp.arms;
     g.pp = np;
-    if (energy_changed) g.e0 = pend_energy(&g.pp, &g.s[0]);
+    if (energy_changed) {
+        g.e0 = pend_energy(&g.pp, &g.s[0]);
+        if (g.scene >= 0) charts_restart();
+    }
 }
 
 /* Put every copy at the base angles plus its offset, at rest. */
@@ -197,6 +375,7 @@ static void release_from_base(void)
     }
     g.e0 = pend_energy(&g.pp, &g.s[0]);
     trail_clear();
+    charts_restart();
     g.dirty = 1;
 }
 
@@ -205,21 +384,37 @@ static void step_once(void *ctx)
 {
     (void)ctx;
     const double h = g.stepper.dt;
+    const PendState before = g.s[0];
     for (int i = 0; i < g.copies; i++) pend_step_rk4(&g.pp, &g.s[i], h);
     if (g.scene != SCENE_MANY && ++g.trail_tick >= g.trail_every) {
         g.trail_tick = 0;
         trail_push();
     }
+
+    /* Period of the single pendulum, from downward zero crossings of th1
+     * located inside the step, as the period check in test.c does. */
+    if (g.scene == SCENE_SINGLE && before.th1 > 0.0 && g.s[0].th1 <= 0.0) {
+        const double u = hermite_root(before.th1, h * before.w1, g.s[0].th1, h * g.s[0].w1);
+        const double t = ((double)g.steps + u) * h;
+        if (g.last_cross >= 0.0) g.period = t - g.last_cross;
+        g.last_cross = t;
+    }
+
+    g.steps++;
+    if (g.steps % g.every_energy == 0) sample_energy();
+    if (g.scene == SCENE_SINGLE && g.steps % g.every_phase == 0) sample_phase();
+    if (g.scene == SCENE_DOUBLE && g.steps % g.every_angle == 0) sample_angles();
+    if (g.scene == SCENE_MANY && g.steps % g.every_spread == 0) sample_spread();
 }
 
 /* ---- Dragging a bob ------------------------------------------------------ */
 
-/* The bob nearest to (x, y) within grabbing distance, over every live copy. */
+/* The bob nearest to (x, y), over every live copy. A press anywhere grabs
+ * one, so a finger never has to land exactly on a small bob, and the
+ * autoplay script works wherever the bob happens to be. */
 static int pick(float x, float y, int *copy)
 {
-    double r = PICK_FRACTION * reach();
-    if (r < PICK_MIN) r = PICK_MIN;
-    double best = r * r;
+    double best = INFINITY;
     int found = DRAG_NONE;
     for (int i = 0; i < g.copies; i++) {
         double b[4];
@@ -317,6 +512,25 @@ static float *put_point(float *o, double x, double y, double radius, float value
     return o + DEMO_POINT_FLOATS;
 }
 
+/* An arrow from (x, y) along (dx, dy): the shaft and two head strokes. A
+ * vector too short to see adds nothing. */
+static float *put_arrow(float *o, double x, double y, double dx, double dy, float value)
+{
+    const double len = sqrt(dx * dx + dy * dy);
+    if (!(len > 1e-3)) return o;
+    const double ux = dx / len, uy = dy / len;
+    double head = 0.3 * len;
+    if (head > 0.09) head = 0.09;
+    const double tx = x + dx, ty = y + dy;
+    const double c = 0.906, s = 0.423; /* cos and sin of 25 degrees */
+    o = put_line(o, x, y, tx, ty, ARROW_WIDTH, value, DEMO_STYLE_NORMAL);
+    o = put_line(o, tx, ty, tx - head * (c * ux - s * uy), ty - head * (s * ux + c * uy), ARROW_WIDTH,
+                 value, DEMO_STYLE_NORMAL);
+    o = put_line(o, tx, ty, tx - head * (c * ux + s * uy), ty - head * (-s * ux + c * uy), ARROW_WIDTH,
+                 value, DEMO_STYLE_NORMAL);
+    return o;
+}
+
 /* The trail, oldest segment first, ending at the bob's current position so it
  * never lags behind the bob. Brightness falls with age; the layer is additive,
  * so a segment that reaches value 0 (black in the heat palette) vanishes. */
@@ -383,6 +597,33 @@ static void pack_layers(DemoFrame *f)
     put_point(pivot_buf, 0.0, 0.0, PIVOT_RADIUS, 0.6f, DEMO_STYLE_STATIC);
     demo_kit_layer(&f->layers[nl++], DEMO_POINTS, 1, pivot_buf, DEMO_PAL_MONO, 0);
 
+    /* Inside view: arrows on copy 0's bobs (the copy the energy metric and
+     * charts follow), hidden while a bob is held, since nothing moves then. */
+    const int show_vel = params[P_SHOW_VEL].value > 0.5f, show_force = params[P_SHOW_FORCE].value > 0.5f;
+    if ((show_vel || show_force) && g.drag == DRAG_NONE) {
+        double b[4], v[4], a[4];
+        pend_bobs(&g.pp, &g.s[0], b);
+        pend_bob_motion(&g.pp, &g.s[0], v, a);
+        if (show_vel) {
+            float *o = vel_buf;
+            for (int k = 0; k < arms; k++)
+                o = put_arrow(o, b[2 * k], b[2 * k + 1], VEL_SCALE * v[2 * k], VEL_SCALE * v[2 * k + 1], 0.75f);
+            int n = (int)((o - vel_buf) / DEMO_LINE_FLOATS);
+            if (n > 0) demo_kit_layer(&f->layers[nl++], DEMO_LINES, n, vel_buf, DEMO_PAL_SPEED, 0);
+        }
+        if (show_force) {
+            /* Net force m a, drawn in units of the bob's own weight m g, so
+             * the arrow is the acceleration over g: a bob at rest at the
+             * bottom has none, a bob released sideways starts with one weight. */
+            const double k_len = FORCE_SCALE / g.pp.g;
+            float *o = force_buf;
+            for (int k = 0; k < arms; k++)
+                o = put_arrow(o, b[2 * k], b[2 * k + 1], k_len * a[2 * k], k_len * a[2 * k + 1], 0.7f);
+            int n = (int)((o - force_buf) / DEMO_LINE_FLOATS);
+            if (n > 0) demo_kit_layer(&f->layers[nl++], DEMO_LINES, n, force_buf, DEMO_PAL_HEAT, 0);
+        }
+    }
+
     f->layer_count = nl;
 
     /* Square view around the pivot, big enough for the full reach. It never
@@ -416,15 +657,20 @@ int demo_init(uint32_t seed, int scene)
     g.copies = scene == SCENE_MANY ? (int)params[P_COPIES].value : 1;
     if (g.copies > MAX_COPIES) g.copies = MAX_COPIES;
     g.spread = scene == SCENE_MANY ? params[P_SPREAD].value * DEG : 0.0;
+
+    demo_kit_stepper_reset(&g.stepper, scene == SCENE_MANY ? DT_MANY : DT_ONE);
+    g.trail_every = every(TRAIL_RATE);
+    g.every_energy = every(ENERGY_RATE);
+    g.every_phase = every(PHASE_RATE);
+    g.every_angle = every(ANGLE_RATE);
+    g.every_spread = every(SPREAD_RATE);
+    demo_kit_trace_reset(&tr_th1);
+    demo_kit_trace_reset(&tr_th2);
     load_params();
 
     const double start = (scene == SCENE_SINGLE ? START_SINGLE_DEG : START_DOUBLE_DEG) * DEG;
     g.base_th1 = start;
     g.base_th2 = scene == SCENE_SINGLE ? 0.0 : start;
-
-    demo_kit_stepper_reset(&g.stepper, scene == SCENE_MANY ? DT_MANY : DT_ONE);
-    g.trail_every = (int)floor(1.0 / (TRAIL_RATE * g.stepper.dt) + 0.5);
-    if (g.trail_every < 1) g.trail_every = 1;
 
     g.drag = DRAG_NONE;
     demo_kit_pointer_consume(&g.ptr); /* a press from before the reset is stale */
@@ -479,6 +725,7 @@ void demo_action(int id)
         }
         g.e0 = pend_energy(&g.pp, &g.s[0]);
         trail_clear();
+        charts_restart();
         break;
     default:
         return;
@@ -486,14 +733,88 @@ void demo_action(int id)
     g.dirty = 1;
 }
 
+/* The exact phase-space curve of the single pendulum at the release energy:
+ * with no damping, E = 1/2 m L^2 w^2 - m g L cos(th) stays at e0, so
+ * w = +-sqrt(2 (e0 + m g L cos th) / (m L^2)). Below the top (libration) it is
+ * a closed loop between the turning angles +-th_max; above it, the pendulum
+ * goes round and the curve is one branch, the sign of the current speed.
+ * Angles are spaced as cos(pi k / N), closer near the turning points where
+ * the curve bends fastest. Returns the number of points. */
+static int exact_contour(void)
+{
+    const double m = g.pp.m1, l = g.pp.l1, mgl = m * g.pp.g * l;
+    const double c = -g.e0 / mgl; /* cos th_max */
+    int n = 0;
+    if (c > -1.0) {
+        const double th_max = acos(c < 1.0 ? c : 1.0);
+        for (int branch = 0; branch < 2; branch++) {
+            const double sign = branch == 0 ? 1.0 : -1.0;
+            for (int k = branch; k <= CONTOUR_N; k++) {
+                const double th = -sign * th_max * cos(PI * k / CONTOUR_N);
+                double w2 = 2.0 * (g.e0 + mgl * cos(th)) / (m * l * l);
+                const double w = w2 > 0.0 ? sign * sqrt(w2) : 0.0;
+                contour_xy[2 * n] = (float)th;
+                contour_xy[2 * n + 1] = (float)w;
+                n++;
+            }
+        }
+    } else {
+        const double sign = g.s[0].w1 < 0.0 ? -1.0 : 1.0;
+        for (int k = 0; k <= 2 * CONTOUR_N; k++) {
+            const double th = -PI + 2.0 * PI * k / (2 * CONTOUR_N);
+            double w2 = 2.0 * (g.e0 + mgl * cos(th)) / (m * l * l);
+            contour_xy[2 * n] = (float)th;
+            contour_xy[2 * n + 1] = (float)(w2 > 0.0 ? sign * sqrt(w2) : 0.0);
+            n++;
+        }
+    }
+    return n;
+}
+
+/* Charts for this scene (shared/demo.h): energy drift in every scene, then
+ * the phase portrait (one arm), the two angles (two arms) or the spread of
+ * the copies (many). The reference series are left out where they would not
+ * be exact: with damping the energy falls and the contour no longer holds. */
+static void pack_charts(DemoFrame *f)
+{
+    const int exact = params[P_DAMPING].value == 0.0f && g.drag == DRAG_NONE;
+    f->chart_count = 0;
+
+    DemoChart *c = demo_kit_chart(f, C_ENERGY, 0.0f, 0.0f, 0.0f, 0.0f);
+    demo_kit_chart_series(c, tr_energy.xy, tr_energy.count);
+    if (exact) {
+        const float t0 = tr_energy.count > 0 ? tr_energy.xy[0] : 0.0f;
+        const float t1 = (float)since_release();
+        zero_xy[0] = t0;
+        zero_xy[1] = 0.0f;
+        zero_xy[2] = t1 > t0 ? t1 : t0;
+        zero_xy[3] = 0.0f;
+        demo_kit_chart_series(c, zero_xy, 2);
+    }
+
+    if (g.scene == SCENE_SINGLE) {
+        c = demo_kit_chart(f, C_PHASE, 0.0f, 0.0f, 0.0f, 0.0f);
+        demo_kit_chart_series(c, tr_phase.xy, tr_phase.count);
+        if (exact) demo_kit_chart_series(c, contour_xy, exact_contour());
+    } else if (g.scene == SCENE_DOUBLE) {
+        c = demo_kit_chart(f, C_ANGLES, 0.0f, (float)-PI, 0.0f, (float)PI);
+        demo_kit_chart_series(c, tr_th1.xy, tr_th1.count);
+        demo_kit_chart_series(c, tr_th2.xy, tr_th2.count);
+    } else {
+        c = demo_kit_chart(f, C_SPREAD, 0.0f, 0.0f, 0.0f, 0.0f);
+        demo_kit_chart_series(c, tr_spread.xy, tr_spread.count);
+    }
+}
+
 const DemoFrame *demo_frame(void)
 {
     DemoFrame *f = &g.frame;
     f->metric_count = M_COUNT;
-    f->chart_count = 0;
     if (g.scene < 0) { /* before demo_init: an empty picture of the default view */
         f->changed = 0;
         f->layer_count = 0;
+        f->chart_count = 0;
+        for (int i = 0; i < M_COUNT; i++) f->metrics[i] = 0.0f;
         f->view[0] = -2.2f;
         f->view[1] = -2.2f;
         f->view[2] = 2.2f;
@@ -502,12 +823,24 @@ const DemoFrame *demo_frame(void)
     }
 
     f->sim_time = (float)g.stepper.sim_time;
-    double energy_change = 0.0;
-    if (g.drag == DRAG_NONE)
-        energy_change = (pend_energy(&g.pp, &g.s[0]) - g.e0) / pend_energy_scale(&g.pp) * 100.0;
-    f->metrics[M_ENERGY] = (float)energy_change;
+    const double energy = pend_energy(&g.pp, &g.s[0]);
+    f->metrics[M_ENERGY] = g.drag == DRAG_NONE ? (float)energy_change_percent() : 0.0f;
     f->metrics[M_COPIES] = (float)g.copies;
     f->metrics[M_PHYSICS] = g.stepper.last_ms;
+    f->metrics[M_ENERGY_J] = (float)energy;
+    f->metrics[M_PERIOD] = 0.0f;
+    f->metrics[M_PERIOD_EXACT] = 0.0f;
+    if (g.scene == SCENE_SINGLE) {
+        /* The amplitude the current energy reaches: at the turning angle
+         * w = 0, so E = -m g L cos(amplitude). */
+        const double c = -energy / (g.pp.m1 * g.pp.g * g.pp.l1);
+        const double amplitude = c >= 1.0 ? 0.0 : c <= -1.0 ? PI : acos(c);
+        f->metrics[M_PERIOD] = (float)g.period;
+        f->metrics[M_PERIOD_EXACT] = (float)pend_period_exact(&g.pp, amplitude);
+    }
+    f->metrics[M_SPREAD] = g.scene == SCENE_MANY ? (float)g.spread_rms : 0.0f;
+
+    pack_charts(f);
 
     f->changed = g.dirty;
     if (g.dirty) { /* otherwise the layers packed last time are still right */

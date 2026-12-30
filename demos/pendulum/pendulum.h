@@ -45,4 +45,16 @@ double pend_energy_scale(const PendParams *p);
  * For one arm, x2 and y2 repeat bob 1. */
 void pend_bobs(const PendParams *p, const PendState *s, double xy[4]);
 
+/* Bob velocities and accelerations, m/s and m/s^2, in the same layout as
+ * pend_bobs: {x1, y1, x2, y2}. The accelerations come from pend_accel, so
+ * they include damping; m times them is the net force on each bob. For one
+ * arm, bob 2 repeats bob 1. */
+void pend_bob_motion(const PendParams *p, const PendState *s, double vel[4], double acc[4]);
+
+/* Exact period of a single pendulum (l1, g) swinging out to `amplitude` rad
+ * from straight down, with no damping: T = 4 sqrt(L/g) K(sin(amplitude/2)),
+ * K by the arithmetic-geometric mean. Returns 0 for amplitude >= pi, where
+ * the pendulum never comes back (the period is infinite). */
+double pend_period_exact(const PendParams *p, double amplitude);
+
 #endif /* PENDULUM_H */

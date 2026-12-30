@@ -22,6 +22,20 @@
  *             beam
  *   4 light   DEMO_POINTS, palette MONO, flag RING: the source, with its
  *             radius line pointing along the beam (angle in radians)
+ *   5 normals DEMO_LINES, palette MONO, dashed  } "Inside view" overlay,
+ *   6 R and T DEMO_LINES, palette STRESS        } only while it is on
+ *
+ * Interface version 2: the centre line of the beam is traced once more on
+ * its own at the reference wavelength (the d line for white light) and
+ * measured from its segments alone, as test.c measures: the incidence, the
+ * deviation and the reflected power at the surface that matters (the entry
+ * face, or the flat face in the total internal reflection scene). Each change
+ * also sweeps the incidence with single traced rays: the prism's deviation
+ * against the angle of incidence, with Snell's-law theory as the reference,
+ * and the reflected power at the half disc's flat face, with the Fresnel
+ * equations as the reference. The current beam is marked on the curve by a
+ * vertical stem. Everything follows from the geometry and the parameters, so
+ * nothing depends on the wall clock.
  */
 #include <math.h>
 #include <stdint.h>
@@ -53,17 +67,34 @@
 #define ROTATE_MIN_R  0.3   /* cm: closer than this to the pivot, angles are noise */
 #define ARC_STEP      (OPT_PI / 48.0) /* outline resolution: 3.75 degrees    */
 
+/* Analysis and charts. */
+#define ANALYSIS_CAP   16     /* segments of one analysis ray, depth 2 or 3  */
+#define SWEEP_N        180    /* incidence 0, 0.5, ... 89.5 degrees           */
+#define SWEEP_STEP     0.5
+#define CHART_PTS      (SWEEP_N + 3) /* the sweep plus a 3-point stem        */
+
+/* Overlay. */
+#define MAX_HITS       256    /* surfaces marked                            */
+#define OVERLAY_MIN    0.02   /* only where at least 2% of a ray's power arrives */
+#define NORMAL_HALF    0.9    /* cm each side of the surface                 */
+#define NORMAL_WIDTH   0.03
+#define STUB_LEN       1.6    /* cm for all of the power; length ~ sqrt(power) */
+#define STUB_WIDTH     0.08
+
 /* MATERIAL palette entry for glass: round(value * 15) = 5. */
 #define GLASS_VALUE (5.0f / 15.0f)
 
 #define OUTLINE_MAX_POINTS 1024
 #define MAX_OUTLINE (OPT_MAX_BODIES * OUTLINE_MAX_POINTS)
 
-enum { P_TOOL, P_LIGHT, P_LAMBDA, P_INDEX, P_RAYS, P_WIDTH, P_COUNT };
+enum { P_TOOL, P_LIGHT, P_LAMBDA, P_INDEX, P_RAYS, P_WIDTH, P_OVERLAY, P_COUNT };
 enum { TOOL_MOVE = 0, TOOL_ROTATE = 1 };
 enum { SCENE_PRISM, SCENE_LENS, SCENE_BLOCK, SCENE_TIR, SCENE_COUNT };
 enum { L_GLASS, L_RAYS, L_OUTLINE, L_WINDOW, L_LIGHT, L_COUNT };
-enum { M_SEGMENTS, M_TRACE_MS, M_INDEX, M_CRITICAL, M_COUNT };
+enum { M_SEGMENTS, M_TRACE_MS, M_INDEX, M_CRITICAL, M_INCIDENCE, M_DEVIATION, M_DEV_THEORY, M_REFLECT,
+       M_COUNT };
+/* Indexes into the "charts" list of INFO. */
+enum { C_DEVIATION, C_REFLECTION };
 enum { GRAB_NONE, GRAB_LIGHT, GRAB_BODY, GRAB_AIM };
 
 static const char INFO[] =
@@ -94,14 +125,42 @@ static const char INFO[] =
     "{\"id\":4,\"name\":\"Rays\",\"kind\":\"range\",\"unit\":\"\",\"min\":1,\"max\":64,"
     "\"step\":1,\"default\":1,\"restart\":false},"
     "{\"id\":5,\"name\":\"Beam width\",\"kind\":\"range\",\"unit\":\"cm\",\"min\":0.1,"
-    "\"max\":10,\"step\":0.1,\"default\":0.3,\"restart\":false}"
+    "\"max\":10,\"step\":0.1,\"default\":0.3,\"restart\":false},"
+    "{\"id\":6,\"name\":\"Normals and strengths\",\"kind\":\"toggle\",\"default\":0,"
+    "\"overlay\":true}"
     "],"
     "\"tool_param\":0,"
     "\"tools\":[{\"id\":0,\"name\":\"Move\",\"hint\":\"Drag the light or a piece of glass\"},"
     "{\"id\":1,\"name\":\"Rotate\",\"hint\":\"Drag to turn the glass, or to aim the light\"}],"
     "\"actions\":[{\"id\":0,\"name\":\"Reset\"}],"
     "\"metrics\":[{\"name\":\"Ray segments\",\"unit\":\"\"},{\"name\":\"Trace\",\"unit\":\"ms\"},"
-    "{\"name\":\"Index\",\"unit\":\"\"},{\"name\":\"Critical angle\",\"unit\":\"\\u00b0\"}]"
+    "{\"name\":\"Index\",\"unit\":\"\"},{\"name\":\"Critical angle\",\"unit\":\"\\u00b0\"},"
+    "{\"name\":\"Incidence\",\"unit\":\"\\u00b0\"},{\"name\":\"Deviation\",\"unit\":\"\\u00b0\"},"
+    "{\"name\":\"Deviation, Snell\",\"unit\":\"\\u00b0\"},{\"name\":\"Reflected\",\"unit\":\"%\"}],"
+    "\"charts\":["
+    "{\"title\":\"Prism deviation\",\"x\":\"Angle of incidence (\\u00b0)\",\"y\":\"Deviation (\\u00b0)\","
+    "\"series\":[\"Traced\",\"Snell's law\"]},"
+    "{\"title\":\"Reflection at the flat face\",\"x\":\"Angle inside the glass (\\u00b0)\","
+    "\"y\":\"Reflected power (%)\",\"series\":[\"Traced\",\"Fresnel equations\"]}],"
+    "\"equations\":["
+    "{\"text\":\"n\\u2081 sin \\u03b8\\u2081 = n\\u2082 sin \\u03b8\\u2082\",\"metrics\":[2,4]},"
+    "{\"text\":\"\\u03b4 = \\u03b8\\u2081 + asin(n sin(A \\u2212 asin(sin \\u03b8\\u2081 / n))) \\u2212 A\","
+    "\"metrics\":[4,5,6]},"
+    "{\"text\":\"R = \\u00bd(R\\u209b + R\\u209a),  R\\u209b = ((n\\u2081cos \\u03b8\\u2081 \\u2212 n\\u2082cos \\u03b8\\u2082)"
+    "/(n\\u2081cos \\u03b8\\u2081 + n\\u2082cos \\u03b8\\u2082))\\u00b2\",\"metrics\":[7,3]}],"
+    "\"autoplay\":{\"loop_s\":8.5,\"keys\":["
+    "{\"t\":0,\"x\":3.87,\"y\":5.87,\"b\":0},"
+    "{\"t\":0.4,\"x\":3.87,\"y\":5.87,\"b\":1},"
+    "{\"t\":1.4,\"x\":3.87,\"y\":7.2,\"b\":1},"
+    "{\"t\":2.2,\"x\":3.87,\"y\":5.87,\"b\":1},"
+    "{\"t\":2.3,\"x\":3.87,\"y\":5.87,\"b\":0},"
+    "{\"t\":2.8,\"x\":17.2,\"y\":8.0,\"b\":0},"
+    "{\"t\":3.0,\"x\":17.2,\"y\":8.0,\"b\":2},"
+    "{\"t\":4.0,\"x\":17.289,\"y\":8.328,\"b\":2},"
+    "{\"t\":5.6,\"x\":17.03,\"y\":7.707,\"b\":2},"
+    "{\"t\":6.6,\"x\":17.2,\"y\":8.0,\"b\":2},"
+    "{\"t\":6.7,\"x\":17.2,\"y\":8.0,\"b\":0},"
+    "{\"t\":8.5,\"x\":17.2,\"y\":8.0,\"b\":0}]}"
     "}";
 
 /* Parameters live outside the state so they work before demo_init.
@@ -115,6 +174,7 @@ static DemoParam g_param[P_COUNT] = {
     [P_INDEX] = {1.2f, 2.4f, 1.5168f, 1.5168f, 0, 0},
     [P_RAYS] = {1.0f, (float)MAX_BEAM_RAYS, 1.0f, 1.0f, 0, 1},
     [P_WIDTH] = {0.1f, 10.0f, 0.3f, 0.3f, 0, 0},
+    [P_OVERLAY] = {0.0f, 1.0f, 0.0f, 0.0f, 0, 1}, /* "Inside view" toggle */
 };
 
 typedef struct Light {
@@ -143,6 +203,18 @@ static struct {
     float    trace_ms;
     double   sim_time;
     DemoFrame frame;
+
+    /* The centre line of the beam, measured (see the top of this file). */
+    int      beam_ok;      /* its marked surface was found                 */
+    int      beam_direct;  /* it entered one flat face and left by another */
+    int      beam_flat;    /* the marked surface is the flat face, from inside */
+    int      beam_body, beam_f1, beam_f2;
+    double   beam_inc, beam_dev, beam_theory, beam_reflect; /* degrees, % */
+    double   beam_sinc;    /* incidence signed towards the apex, degrees   */
+    /* The prism chart's faces: the beam's, or the last ones it had. */
+    int      chart_ok, chart_body, chart_f1, chart_f2;
+    int      dev_items, dev_ref_items, refl_items, refl_ref_items;
+    int      normal_items, stub_items;
 } g;
 
 static OptRay     g_sources[MAX_SOURCE_RAYS];
@@ -153,6 +225,12 @@ static float      g_outline_data[MAX_OUTLINE * DEMO_LINE_FLOATS];
 static float      g_window_data[DEMO_LINE_FLOATS];
 static float      g_light_data[DEMO_POINT_FLOATS];
 static double     g_outline_xy[2 * OUTLINE_MAX_POINTS];
+static OptSegment g_aseg[ANALYSIS_CAP];
+static int        g_aseg_count;
+static float      g_dev_xy[2 * CHART_PTS], g_dev_ref_xy[2 * SWEEP_N];
+static float      g_refl_xy[2 * CHART_PTS], g_refl_ref_xy[2 * SWEEP_N];
+static float      g_normal_data[MAX_HITS * DEMO_LINE_FLOATS];
+static float      g_stub_data[2 * MAX_HITS * DEMO_LINE_FLOATS];
 
 /* ---- Helpers ------------------------------------------------------------------------- */
 
@@ -361,6 +439,412 @@ static void pack_light(void)
     g_light_data[5] = style;
 }
 
+/* ---- Measuring traced rays (version 2 charts and metrics) ----------------------------------
+ * As in test.c, every angle comes from segment end points and surface
+ * normals from the shapes; the tracer is a black box. */
+
+static double rad2deg(double r) { return r * (180.0 / OPT_PI); }
+
+/* Wavelength the measurements use: the d line for white light (where the
+ * index parameter is set), or the single colour. */
+static double ref_lambda(void)
+{
+    return param_int(P_LIGHT) == 0 ? LAMBDA_D_NM : (double)g_param[P_LAMBDA].value;
+}
+
+static void seg_dir(const OptSegment *sg, double *dx, double *dy)
+{
+    double x = sg->x1 - sg->x0, y = sg->y1 - sg->y0, l = sqrt(x * x + y * y);
+    *dx = l > 0.0 ? x / l : 0.0;
+    *dy = l > 0.0 ? y / l : 0.0;
+}
+
+static double angle_between(double ax, double ay, double bx, double by)
+{
+    return atan2(fabs(ax * by - ay * bx), ax * bx + ay * by);
+}
+
+/* Outward unit normal of a glass edge at a point on it: a line's is on the
+ * right of its direction (boundaries run anticlockwise); an arc's is radial,
+ * outwards when it bulges out. */
+static void edge_normal_at(const OptEdge *e, double px, double py, double *nx, double *ny)
+{
+    if (e->kind == OPT_EDGE_LINE) {
+        double ex = e->x1 - e->x0, ey = e->y1 - e->y0, l = sqrt(ex * ex + ey * ey);
+        *nx = ey / l;
+        *ny = -ex / l;
+    } else {
+        double sgn = e->sweep >= 0.0 ? 1.0 : -1.0, vx = px - e->cx, vy = py - e->cy;
+        double l = sqrt(vx * vx + vy * vy);
+        *nx = sgn * vx / l;
+        *ny = sgn * vy / l;
+    }
+}
+
+/* One unpolarised ray at the reference wavelength, every branch kept, the
+ * tree cut after `depth` surfaces; into g_aseg. */
+static int trace_one(double x, double y, double dx, double dy, int depth)
+{
+    OptRay r;
+    r.x = x;
+    r.y = y;
+    r.dx = dx;
+    r.dy = dy;
+    r.is = 0.5;
+    r.ip = 0.5;
+    r.lambda_nm = ref_lambda();
+    OptConfig cfg;
+    cfg.min_strength = 0.0;
+    cfg.max_depth = depth;
+    cfg.cap = ANALYSIS_CAP;
+    g_aseg_count = opt_trace(&g.optics, &r, 1, &cfg, g_aseg, NULL);
+    return g_aseg_count;
+}
+
+static int root_segment(void)
+{
+    for (int i = 0; i < g_aseg_count; i++)
+        if (g_aseg[i].parent < 0) return i;
+    return -1;
+}
+
+/* The child of `parent` that crossed the surface with normal (nx, ny)
+ * (crosses = 1, refracted) or turned back (crosses = 0, reflected), judged by
+ * geometry alone: a ray that crossed still moves the same way along the
+ * normal. -1 if there is none. */
+static int child_of(int parent, double nx, double ny, int crosses)
+{
+    if (parent < 0) return -1;
+    double pdx, pdy;
+    seg_dir(&g_aseg[parent], &pdx, &pdy);
+    int p_side = pdx * nx + pdy * ny > 0.0;
+    for (int i = 0; i < g_aseg_count; i++) {
+        if (g_aseg[i].parent != parent) continue;
+        double cdx, cdy;
+        seg_dir(&g_aseg[i], &cdx, &cdy);
+        int c_side = cdx * nx + cdy * ny > 0.0;
+        if ((c_side == p_side) == (crosses != 0)) return i;
+    }
+    return -1;
+}
+
+static double power(const OptSegment *sg) { return sg->is + sg->ip; }
+
+/* Outward normal of the surface a segment ends on, at its end point. */
+static void end_normal(const OptSegment *sg, double *nx, double *ny)
+{
+    const OptEdge *e = &g.optics.body[sg->end_body].world[sg->end_edge];
+    edge_normal_at(e, sg->x1, sg->y1, nx, ny);
+}
+
+/* Unit vector along line edge f1 towards the point where it meets line
+ * edge f2 (their shared corner, or where their lines cross); 0 if parallel.
+ * A ray whose part along the face points this way bends towards the base. */
+static void towards_apex(const OptBody *b, int f1, int f2, double *tx, double *ty)
+{
+    const OptEdge *a = &b->world[f1], *c = &b->world[f2];
+    double ax = a->x1 - a->x0, ay = a->y1 - a->y0, cx = c->x1 - c->x0, cy = c->y1 - c->y0;
+    double den = ax * cy - ay * cx, la = sqrt(ax * ax + ay * ay);
+    *tx = 0.0;
+    *ty = 0.0;
+    if (fabs(den) < 1e-12 * la * sqrt(cx * cx + cy * cy)) return;
+    double s = ((c->x0 - a->x0) * cy - (c->y0 - a->y0) * cx) / den; /* along a, 0..1 on the edge */
+    double mx = 0.5 * (a->x0 + a->x1), my = 0.5 * (a->y0 + a->y1);
+    double px = a->x0 + s * ax, py = a->y0 + s * ay;
+    double vx = px - mx, vy = py - my, lv = sqrt(vx * vx + vy * vy);
+    if (lv > 0.0) {
+        *tx = vx / lv;
+        *ty = vy / lv;
+    }
+}
+
+/* Angle between two flat faces, as a prism's apex angle: pi minus the angle
+ * between their outward normals (0 for parallel faces). */
+static double apex_angle(const OptBody *b, int f1, int f2)
+{
+    double n1x, n1y, n2x, n2y;
+    edge_normal_at(&b->world[f1], 0.0, 0.0, &n1x, &n1y);
+    edge_normal_at(&b->world[f2], 0.0, 0.0, &n2x, &n2y);
+    return OPT_PI - angle_between(n1x, n1y, n2x, n2y);
+}
+
+/* Deviation by Snell's law through two flat faces at angle A, for a signed
+ * incidence i (positive when the ray runs towards the apex): the ray bends
+ * by i - r at the first face and by e - (A - r) at the second, so
+ * delta = i + e - A with sin r = sin i / n and sin e = n sin(A - r).
+ * NAN when the second face reflects it totally. */
+static double snell_deviation(double i, double a, double n)
+{
+    double r = asin(sin(i) / n), arg = n * sin(a - r);
+    if (!(fabs(arg) <= 1.0)) return NAN;
+    return i + asin(arg) - a;
+}
+
+/* Reflected power of unpolarised light at one surface, from the Fresnel
+ * equations written out here (not the tracer's opt_fresnel), so the chart's
+ * reference is independent of the code it checks. 1 past the critical angle. */
+static double fresnel_unpolarised(double n1, double n2, double cos_i)
+{
+    double sin_t = n1 / n2 * sqrt(1.0 - cos_i * cos_i);
+    if (sin_t >= 1.0) return 1.0;
+    double cos_t = sqrt(1.0 - sin_t * sin_t);
+    double rs = (n1 * cos_i - n2 * cos_t) / (n1 * cos_i + n2 * cos_t);
+    double rp = (n2 * cos_i - n1 * cos_t) / (n2 * cos_i + n1 * cos_t);
+    return 0.5 * (rs * rs + rp * rp);
+}
+
+/* The line edge of body 0 for the flat-face chart, or -1. */
+static int flat_face(void)
+{
+    if (g.optics.body_count < 1) return -1;
+    const OptBody *b = &g.optics.body[0];
+    for (int e = 0; e < b->edge_count; e++)
+        if (b->world[e].kind == OPT_EDGE_LINE) return e;
+    return -1;
+}
+
+/* Measure the centre line of the beam. Marked surface: where it enters glass
+ * or, in the total internal reflection scene, the flat face it meets from
+ * inside. Deviation: between the ray coming in and the ray leaving glass,
+ * when it goes in through one flat face and straight out through another. */
+static void analyse_beam(void)
+{
+    g.beam_ok = 0;
+    g.beam_direct = 0;
+    g.beam_flat = 0;
+    g.beam_inc = g.beam_dev = g.beam_theory = g.beam_reflect = g.beam_sinc = 0.0;
+    trace_one(g.light.x, g.light.y, cos(g.light.angle), sin(g.light.angle), 3);
+    int root = root_segment();
+    if (root < 0 || g_aseg[root].end_body < 0) return;
+    const OptSegment *rs = &g_aseg[root];
+    double dx, dy, nx, ny;
+    seg_dir(rs, &dx, &dy);
+    end_normal(rs, &nx, &ny);
+    if (dx * nx + dy * ny >= 0.0) return; /* starts inside glass */
+    int refl = child_of(root, nx, ny, 0), inside = child_of(root, nx, ny, 1);
+    g.beam_ok = 1;
+    g.beam_inc = rad2deg(angle_between(-dx, -dy, nx, ny));
+    g.beam_reflect = refl >= 0 ? 100.0 * power(&g_aseg[refl]) / power(rs) : 0.0;
+    if (inside < 0 || g_aseg[inside].end_body != rs->end_body) return;
+
+    const OptSegment *in = &g_aseg[inside];
+    double idx, idy, mx, my;
+    seg_dir(in, &idx, &idy);
+    end_normal(in, &mx, &my);
+    int leave = child_of(inside, mx, my, 1);
+    const OptBody *b = &g.optics.body[rs->end_body];
+    const int f1 = rs->end_edge, f2 = in->end_edge;
+    if (g.scene == SCENE_TIR && b->world[f2].kind == OPT_EDGE_LINE) {
+        /* The flat face, met from inside: its angle and what it reflects. */
+        int back = child_of(inside, mx, my, 0);
+        g.beam_flat = 1;
+        g.beam_inc = rad2deg(angle_between(idx, idy, mx, my));
+        g.beam_reflect = back >= 0 ? 100.0 * power(&g_aseg[back]) / power(in) : 0.0;
+    }
+    if (leave < 0 || f2 == f1) return;
+    double ldx, ldy;
+    seg_dir(&g_aseg[leave], &ldx, &ldy);
+    g.beam_direct = 1;
+    g.beam_body = rs->end_body;
+    g.beam_f1 = f1;
+    g.beam_f2 = f2;
+    /* Deviation and its Snell's-law value only through two flat faces, where
+     * the formula holds; through a curved face or after a reflection both
+     * stay 0 rather than show a number that means something else. */
+    if (b->world[f1].kind == OPT_EDGE_LINE && b->world[f2].kind == OPT_EDGE_LINE) {
+        g.beam_dev = rad2deg(angle_between(dx, dy, ldx, ldy));
+        double tx, ty;
+        towards_apex(b, f1, f2, &tx, &ty);
+        const double inc = angle_between(-dx, -dy, nx, ny);
+        const double sign = dx * tx + dy * ty < 0.0 ? -1.0 : 1.0;
+        g.beam_sinc = rad2deg(sign * inc);
+        const double th = snell_deviation(sign * inc, apex_angle(b, f1, f2), opt_index(b, ref_lambda()));
+        g.beam_theory = isfinite(th) ? rad2deg(fabs(th)) : 0.0;
+    }
+}
+
+/* Inserts the stem marking the current beam, at x, into a sweep of n points
+ * sorted by x: up from `floor` to y and back. Returns the new count. */
+static int add_stem(float *xy, int n, double x, double y, double floor_y)
+{
+    int k = 0;
+    while (k < n && xy[2 * k] < x) k++;
+    for (int j = n - 1; j >= k; j--) {
+        xy[2 * (j + 3)] = xy[2 * j];
+        xy[2 * (j + 3) + 1] = xy[2 * j + 1];
+    }
+    const float px[3] = { (float)x, (float)x, (float)x };
+    const float py[3] = { (float)y, (float)floor_y, (float)y };
+    for (int j = 0; j < 3; j++) {
+        xy[2 * (k + j)] = px[j];
+        xy[2 * (k + j) + 1] = py[j];
+    }
+    return n + 3;
+}
+
+/* Prism chart: single rays at the midpoint of the entry face, incidence
+ * 0 .. 89.5 degrees towards the apex, kept when they leave through the other
+ * face; theory by snell_deviation for the same faces and index. */
+static void sweep_prism(void)
+{
+    g.dev_items = g.dev_ref_items = 0;
+    if (g.beam_direct && g.optics.body[g.beam_body].world[g.beam_f1].kind == OPT_EDGE_LINE &&
+        g.optics.body[g.beam_body].world[g.beam_f2].kind == OPT_EDGE_LINE) {
+        g.chart_ok = 1;
+        g.chart_body = g.beam_body;
+        g.chart_f1 = g.beam_f1;
+        g.chart_f2 = g.beam_f2;
+    }
+    if (!g.chart_ok || g.chart_body >= g.optics.body_count) return;
+    const OptBody *b = &g.optics.body[g.chart_body];
+    const OptEdge *e1 = &b->world[g.chart_f1];
+    const double n = opt_index(b, ref_lambda()), a = apex_angle(b, g.chart_f1, g.chart_f2);
+    double nx, ny, tx, ty;
+    edge_normal_at(e1, 0.0, 0.0, &nx, &ny);
+    towards_apex(b, g.chart_f1, g.chart_f2, &tx, &ty);
+    const double mx = 0.5 * (e1->x0 + e1->x1), my = 0.5 * (e1->y0 + e1->y1);
+    double lo = INFINITY;
+    for (int k = 0; k < SWEEP_N; k++) {
+        const double i = (k * SWEEP_STEP) * (OPT_PI / 180.0);
+        const double dx = -cos(i) * nx + sin(i) * tx, dy = -cos(i) * ny + sin(i) * ty;
+        const double th = snell_deviation(i, a, n);
+        if (isfinite(th)) {
+            g_dev_ref_xy[2 * g.dev_ref_items] = (float)(k * SWEEP_STEP);
+            g_dev_ref_xy[2 * g.dev_ref_items + 1] = (float)rad2deg(th);
+            g.dev_ref_items++;
+            if (rad2deg(th) < lo) lo = rad2deg(th);
+        }
+        trace_one(mx - 5.0 * dx, my - 5.0 * dy, dx, dy, 2);
+        int root = root_segment();
+        if (root < 0 || g_aseg[root].end_body != g.chart_body || g_aseg[root].end_edge != g.chart_f1) continue;
+        int inside = child_of(root, nx, ny, 1);
+        if (inside < 0 || g_aseg[inside].end_body != g.chart_body || g_aseg[inside].end_edge != g.chart_f2)
+            continue;
+        double n2x, n2y;
+        end_normal(&g_aseg[inside], &n2x, &n2y);
+        int leave = child_of(inside, n2x, n2y, 1);
+        if (leave < 0) continue;
+        double ldx, ldy;
+        seg_dir(&g_aseg[leave], &ldx, &ldy);
+        const double dev = rad2deg(angle_between(dx, dy, ldx, ldy));
+        g_dev_xy[2 * g.dev_items] = (float)(k * SWEEP_STEP);
+        g_dev_xy[2 * g.dev_items + 1] = (float)dev;
+        g.dev_items++;
+        if (dev < lo) lo = dev;
+    }
+    /* The stem, when the beam crosses exactly these two faces. */
+    if (g.beam_direct && g.beam_body == g.chart_body && g.beam_f1 == g.chart_f1 &&
+        g.beam_f2 == g.chart_f2 && g.dev_items > 0 && isfinite(lo) && g.beam_sinc > 0.0)
+        g.dev_items = add_stem(g_dev_xy, g.dev_items, g.beam_sinc, g.beam_dev, floor(lo) - 3.0);
+}
+
+/* Flat-face chart (total internal reflection scene): rays aimed at the centre
+ * of the half disc's flat face, so they enter the curved side square on and
+ * meet the flat face from inside at 0 .. 89.5 degrees. Reflected power over
+ * the power arriving, against the Fresnel equations. */
+static void sweep_flat_face(void)
+{
+    g.refl_items = g.refl_ref_items = 0;
+    int f = flat_face();
+    if (f < 0) return;
+    const OptBody *b = &g.optics.body[0];
+    const OptEdge *e = &b->world[f];
+    const double n = opt_index(b, ref_lambda());
+    double nx, ny;
+    edge_normal_at(e, 0.0, 0.0, &nx, &ny);
+    double tx = e->x1 - e->x0, ty = e->y1 - e->y0, tl = sqrt(tx * tx + ty * ty);
+    tx /= tl;
+    ty /= tl;
+    const double cx = 0.5 * (e->x0 + e->x1), cy = 0.5 * (e->y0 + e->y1);
+    for (int k = 0; k < SWEEP_N; k++) {
+        const double th = (k * SWEEP_STEP) * (OPT_PI / 180.0);
+        g_refl_ref_xy[2 * k] = (float)(k * SWEEP_STEP);
+        g_refl_ref_xy[2 * k + 1] = (float)(100.0 * fresnel_unpolarised(n, 1.0, cos(th)));
+        g.refl_ref_items++;
+
+        const double dx = cos(th) * nx + sin(th) * tx, dy = cos(th) * ny + sin(th) * ty;
+        trace_one(cx - 9.0 * dx, cy - 9.0 * dy, dx, dy, 2);
+        int root = root_segment();
+        if (root < 0 || g_aseg[root].end_body != 0) continue;
+        double rnx, rny;
+        end_normal(&g_aseg[root], &rnx, &rny);
+        int inside = child_of(root, rnx, rny, 1);
+        if (inside < 0 || g_aseg[inside].end_body != 0 || g_aseg[inside].end_edge != f) continue;
+        int back = child_of(inside, nx, ny, 0);
+        const double r = back >= 0 ? power(&g_aseg[back]) / power(&g_aseg[inside]) : 0.0;
+        g_refl_xy[2 * g.refl_items] = (float)(k * SWEEP_STEP);
+        g_refl_xy[2 * g.refl_items + 1] = (float)(100.0 * r);
+        g.refl_items++;
+    }
+    if (g.beam_flat && g.refl_items > 0)
+        g.refl_items = add_stem(g_refl_xy, g.refl_items, g.beam_inc, g.beam_reflect, 0.0);
+}
+
+static float *put_seg(float *o, double xa, double ya, double xb, double yb, double width, float value,
+                      int style)
+{
+    o[0] = (float)xa;
+    o[1] = (float)ya;
+    o[2] = (float)xb;
+    o[3] = (float)yb;
+    o[4] = (float)width;
+    o[5] = value;
+    o[6] = (float)style;
+    return o + DEMO_LINE_FLOATS;
+}
+
+/* Inside view: at every surface a ray meets with at least 2% of its power
+ * (for white light, the band nearest the d line only, or 32 colours would
+ * draw the same marks), the surface normal, and stubs along the reflected
+ * and the refracted ray whose lengths show the Fresnel split of that ray's
+ * own s and p power: red for reflected, green for refracted, length
+ * STUB_LEN * sqrt(share), as the rays themselves. */
+static void pack_overlay(void)
+{
+    g.normal_items = g.stub_items = 0;
+    if (param_int(P_OVERLAY) == 0) return;
+    const int white = param_int(P_LIGHT) == 0;
+    const float lam = white ? (float)(LAMBDA_MIN_NM + LAMBDA_SPAN_NM * 16.5 / WHITE_SAMPLES)
+                            : (float)g_param[P_LAMBDA].value;
+    float *no = g_normal_data, *so = g_stub_data;
+    for (int i = 0; i < g.seg_count && g.normal_items < MAX_HITS; i++) {
+        const OptSegment *sg = &g_segments[i];
+        if (sg->end_body < 0 || sg->end_edge < 0 || sg->lambda_nm != lam) continue;
+        if (!(power(sg) >= OVERLAY_MIN) || (sg->x0 == sg->x1 && sg->y0 == sg->y1)) continue;
+        double dx, dy, nx, ny;
+        seg_dir(sg, &dx, &dy);
+        end_normal(sg, &nx, &ny);
+        const double px = sg->x1, py = sg->y1;
+        no = put_seg(no, px - NORMAL_HALF * nx, py - NORMAL_HALF * ny, px + NORMAL_HALF * nx,
+                     py + NORMAL_HALF * ny, NORMAL_WIDTH, 0.6f, DEMO_STYLE_DASHED);
+        g.normal_items++;
+
+        const double nb = opt_index(&g.optics.body[sg->end_body], (double)sg->lambda_nm);
+        const double cos_o = dx * nx + dy * ny;
+        const double n1 = cos_o < 0.0 ? 1.0 : nb, n2 = cos_o < 0.0 ? nb : 1.0;
+        const double fx = cos_o < 0.0 ? nx : -nx, fy = cos_o < 0.0 ? ny : -ny; /* incoming side */
+        double cos_i = fabs(cos_o);
+        if (cos_i > 1.0) cos_i = 1.0;
+        OptFresnel fr;
+        opt_fresnel(n1, n2, cos_i, &fr);
+        const double r = (sg->is * fr.rs + sg->ip * fr.rp) / power(sg);
+        const double rx = dx + 2.0 * cos_i * fx, ry = dy + 2.0 * cos_i * fy;
+        const double lr = STUB_LEN * sqrt(r);
+        so = put_seg(so, px, py, px + lr * rx, py + lr * ry, STUB_WIDTH, 1.0f, DEMO_STYLE_NORMAL);
+        g.stub_items++;
+        if (!fr.tir) {
+            const double eta = n1 / n2, k = eta * cos_i - fr.cos_t;
+            double tx = eta * dx + k * fx, ty = eta * dy + k * fy, tl = sqrt(tx * tx + ty * ty);
+            const double lt = STUB_LEN * sqrt(1.0 - r < 0.0 ? 0.0 : 1.0 - r);
+            if (tl > 0.0) {
+                so = put_seg(so, px, py, px + lt * tx / tl, py + lt * ty / tl, STUB_WIDTH, 0.0f,
+                             DEMO_STYLE_NORMAL);
+                g.stub_items++;
+            }
+        }
+    }
+}
+
 static void retrace(void)
 {
     double t0 = demo_kit_now_ms();
@@ -410,6 +894,10 @@ static void retrace(void)
     pack_rays();
     pack_glass();
     pack_light();
+    analyse_beam();
+    if (g.scene == SCENE_PRISM) sweep_prism();
+    if (g.scene == SCENE_TIR) sweep_flat_face();
+    pack_overlay();
     g.trace_ms = (float)(demo_kit_now_ms() - t0);
     g.dirty = 0;
     g.restyle = 0;
@@ -541,6 +1029,7 @@ int demo_init(uint32_t seed, int scene)
     g.seed = seed;
     g.scene = scene;
     load_scene(scene);
+    g.chart_ok = 0; /* the first trace takes the prism chart's faces from the beam */
     g.grab = GRAB_NONE;
     g.grab_ref_ok = 0;
     g.sim_time = 0.0;
@@ -597,6 +1086,7 @@ const DemoFrame *demo_frame(void)
     f->view[3] = (float)WORLD_H;
     f->metric_count = M_COUNT; /* always matches the "metrics" list */
     f->chart_count = 0;
+    for (int i = 0; i < M_COUNT; i++) f->metrics[i] = 0.0f;
     if (!g.ready) {
         f->changed = 0;
         f->layer_count = 0;
@@ -614,6 +1104,20 @@ const DemoFrame *demo_frame(void)
     f->metrics[M_TRACE_MS] = g.trace_ms;
     f->metrics[M_INDEX] = (float)n;
     f->metrics[M_CRITICAL] = n > 1.0 ? (float)(asin(1.0 / n) * (180.0 / OPT_PI)) : 90.0f;
+    f->metrics[M_INCIDENCE] = (float)g.beam_inc;
+    f->metrics[M_DEVIATION] = (float)g.beam_dev;
+    f->metrics[M_DEV_THEORY] = (float)g.beam_theory;
+    f->metrics[M_REFLECT] = (float)g.beam_reflect;
+
+    if (g.scene == SCENE_PRISM && g.chart_ok) {
+        DemoChart *c = demo_kit_chart(f, C_DEVIATION, 0.0f, 0.0f, 0.0f, 0.0f);
+        demo_kit_chart_series(c, g_dev_xy, g.dev_items);
+        demo_kit_chart_series(c, g_dev_ref_xy, g.dev_ref_items);
+    } else if (g.scene == SCENE_TIR && g.refl_ref_items > 0) {
+        DemoChart *c = demo_kit_chart(f, C_REFLECTION, 0.0f, 0.0f, 90.0f, 105.0f);
+        demo_kit_chart_series(c, g_refl_xy, g.refl_items);
+        demo_kit_chart_series(c, g_refl_ref_xy, g.refl_ref_items);
+    }
 
     f->layer_count = L_COUNT;
     demo_kit_layer(&f->layers[L_GLASS], DEMO_TRIANGLES, g.tri_items, g_tri_data, DEMO_PAL_MATERIAL, 0);
@@ -623,5 +1127,9 @@ const DemoFrame *demo_frame(void)
                    DEMO_PAL_MATERIAL, 0);
     demo_kit_layer(&f->layers[L_WINDOW], DEMO_LINES, 1, g_window_data, DEMO_PAL_MONO, 0);
     demo_kit_layer(&f->layers[L_LIGHT], DEMO_POINTS, 1, g_light_data, DEMO_PAL_MONO, DEMO_FLAG_RING);
+    if (g.normal_items > 0) {
+        demo_kit_layer(&f->layers[f->layer_count++], DEMO_LINES, g.normal_items, g_normal_data, DEMO_PAL_MONO, 0);
+        demo_kit_layer(&f->layers[f->layer_count++], DEMO_LINES, g.stub_items, g_stub_data, DEMO_PAL_STRESS, 0);
+    }
     return f;
 }

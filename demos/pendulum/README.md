@@ -6,8 +6,8 @@ end-to-end demo (SKL-3), so its adapter (`demo.c`) is written as the pattern for
 
 | File | What |
 |---|---|
-| `pendulum.h`, `pendulum.c` | Physics only: equations of motion, RK4 step, energy |
-| `demo.c` | Adapter to `shared/demo.h`: scenes, dragging, parameters, layers |
+| `pendulum.h`, `pendulum.c` | Physics only: equations of motion, RK4 step, energy, bob velocities and accelerations, exact period |
+| `demo.c` | Adapter to `shared/demo.h`: scenes, dragging, parameters, layers, charts, equations, overlays, autoplay |
 | `test.c` | Physics checks, recorded with `shared/results.h` |
 | `demo.mk` | Build settings (engine `none`, 16 MB of WebAssembly memory) |
 
@@ -19,7 +19,8 @@ end-to-end demo (SKL-3), so its adapter (`demo.c`) is written as the pattern for
 | Double pendulum | 120 degrees on both arms, at rest | 1/960 s |
 | Many double pendulums | 120 degrees, upper angles spread evenly over the starting difference | 1/480 s |
 
-- **Drag a bob** (any button, or a finger) to set the start. The physics waits while a bob is held;
+- **Drag** (any button, or a finger) to set the start. A press anywhere grabs the nearest bob (of
+  any copy), so a finger never has to land on a small bob. The physics waits while a bob is held;
   letting go releases the pendulum from rest at exactly the angles shown. Dragging the upper bob
   turns the upper rod and keeps the lower rod's absolute angle; dragging the lower bob turns only
   the lower rod. In the many-copies scene the grabbed copy gathers all copies back to one start.
@@ -29,7 +30,37 @@ end-to-end demo (SKL-3), so its adapter (`demo.c`) is written as the pattern for
   copies (2 to 2,000, default 500) apply at the next reset.
 - **Actions**: clear trail; stop (all angular speeds to zero where the pendulums are).
 - **Metrics**: energy change since the last release, in % of the fixed scale below; copies;
-  physics time per frame.
+  physics time per frame; total energy (J); the period, measured and exact (single pendulum only,
+  0 elsewhere); the spread of the copies (many-copies scene only, 0 elsewhere).
+- **Inside view** (overlay toggles): velocity arrows (v × 0.12 s) and net force arrows on copy 0's
+  bobs. The net force m**a** is drawn in units of the bob's own weight, 0.35 m per m g, so it is
+  the acceleration over g: nothing for a bob hanging at rest, one weight straight down for a bob
+  released sideways. Hidden while a bob is held.
+
+## Proof charts and equations
+
+Chart samples are taken inside the fixed step, every so many steps, so they depend only on the
+simulated time, never on the wall clock (shared/demo.h). Charts restart at every release, stop,
+and change of length, mass or gravity (the energy reference moves then).
+
+| Scene | Chart | Measured | Reference |
+|---|---|---|---|
+| All | Energy drift | (E − E₀) / scale × 100, the energy metric, against time since release; 30 samples per second, the whole run kept (thinned when full) | Exact: constant (0). Left out while damping is on |
+| Single pendulum | Phase portrait | (θ wrapped to ±π, ω), 60 samples per second, the last 8.5 s; restarts if the pendulum goes over the top | The exact energy contour at the release energy, ω = ±√(2(E₀ + m g L cos θ)/(m L²)): a closed loop between the turning angles, or one branch if the pendulum goes round. With no damping the measured loop lies on it. Left out while damping is on |
+| Double pendulum | Angles | Upper arm θ₁ (series 0) and lower arm θ₂ (series 1), wrapped to ±π, the last 10 s | None: both series are measured |
+| Many double pendulums | Copies drift apart | log₁₀ of the RMS distance in (θ₁, θ₂) of every copy from the middle copy, differences wrapped; 30 samples per second, the whole run | None. The straight rising part is the exponential divergence of chaos; it levels off near 1 rad |
+
+Equations shown with live metrics:
+
+| Equation | Metrics |
+|---|---|
+| E = Σ ½ m v² + Σ m g y (constant when b = 0) | Energy, energy change |
+| T = 4 √(L/g) · K(sin(θ₀/2)) (one arm, any swing) | Period measured (from downward zero crossings inside the step, with the cubic Hermite interpolant of the period check), period exact (K by the AGM, θ₀ from the current energy: cos θ₀ = −E / (m g L)) |
+| δ(t) ≈ δ₀ · e^(λt) (copies drift apart) | Spread of the copies |
+
+**Autoplay** (first scene, 8 s loop): the pointer presses below the pivot, grabs the bob, swings it
+up to about −105°, lets go, and the pendulum swings for 6 s while the phase portrait closes on its
+exact contour.
 
 ## Equations
 
@@ -85,7 +116,8 @@ the total energy, which is close to zero for a double pendulum released from abo
 ## Tests
 
 `test.c` drives `pendulum.c` directly (the same code the demo steps) with double-precision
-parameters, so the references are exact numbers rather than float slider values.
+parameters, so the references are exact numbers rather than float slider values. The last two
+checks run the demo through the interface instead, to test what the page shows.
 
 | Check | Reference | Tolerance | How it is measured |
 |---|---|---|---|
@@ -94,6 +126,8 @@ parameters, so the references are exact numbers rather than float slider values.
 | Period from 90° | T = 4 √(L/g) K(sin 45°) | 0.01% | Single pendulum, about 25 periods. Downward zero crossings of θ are found with the cubic Hermite interpolant through θ and ω at both ends of the step (accurate to O(h⁴), where a straight line would add O(h²)); period = (last − first) / (count − 1). |
 | Normal modes | ω² = (g/L)(2 ∓ √2) | 0.1% (on ω²) | Equal double pendulum started from rest in each mode's exact shape, (1, +√2) and (1, −√2), at 0.001 rad, where the nonlinear shift (about amp²/16) is negligible. About 30 periods each, by zero crossings as above. |
 | Halving the step | Error falls about 16 times | between 12 and 20 | The 120° double pendulum for 2 s at 1/240 s and 1/480 s, each against a reference at 1/7,680 s. Error = largest distance in (θ₁, θ₂) over all samples at multiples of 1/240 s. Steps this long keep the error thousands of times above rounding while ωh ≈ 0.03 stays deep in RK4's asymptotic range; at 1/960 s the error (about 10⁻¹⁰ rad) would start to feel rounding. |
+| Live charts | Every series filled, every point finite | 0 bad points | Through the interface, as the page runs it: each scene for 6 s of 1/30 s frames with the default parameters. |
+| Live period | The live exact-period metric | 0.01% | Single pendulum from 90°: the demo's measured period metric against its exact-period metric, the pair the page shows beside T = 4 √(L/g) K(…). |
 
 Results are written by `make test` and `make test-web` to `results/pendulum-native.json` and
 `results/pendulum-wasm.json`; the page reads the headline from there. No measured number is typed

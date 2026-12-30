@@ -6,7 +6,8 @@ Waves on a grid that spread from a tap, pass through slits and make bands (SPEC 
 |---|---|
 | `ripple.h`, `ripple.c` | Solver only: the wave equation, edges, walls, sources, drops, energy |
 | `scene.h` | Scene layout and the scene, parameter, tool and metric ids, shared with the test |
-| `demo.c` | Adapter to `shared/demo.h`: scenes, tools, parameters, layers |
+| `bands.h`, `bands.c` | Where the bright bands of two coherent sources lie on this grid: the test's exact reference, and a fast table of it for the live chart |
+| `demo.c` | Adapter to `shared/demo.h`: scenes, tools, parameters, layers, chart, equations, overlays, autoplay |
 | `test.c` | Physics checks, recorded with `shared/results.h` |
 | `demo.mk` | Build settings (engine `none`, 16 MB of WebAssembly memory) |
 
@@ -32,7 +33,49 @@ Two slits is scene 0 because a page that opens a demo without naming a scene loa
   to centre, 16 to 160, default 64; also the spacing of the two sources), slit width (2 to 48
   open cells, default 8), damping (0 to 2 per second, default 0), sources on or off.
 - **Actions**: calm water (sources fade in again), clear walls.
-- **Metrics**: source frequency in Hz, physics time per frame, steps in the last call.
+- **Metrics**: source frequency in Hz, physics time per frame, steps in the last call, and the
+  first bright band in cells from the axis, measured and exact (two slits and two sources; 0
+  elsewhere, and the measured one stays 0 until a peak forms).
+- **Inside view** (overlay toggles, two slits and two sources only):
+  - *Paths to the pointer*: the two paths from the slit centres (or the sources) to the pointer,
+    brighter when they arrive in step (a bright band) and darker when they cancel, with
+    brightness 0.3 + 0.65 cos²(Δφ/2). Until the pointer has been over the water behind the
+    sources, they go to the first band on the chart's line.
+  - *Exact band lines*: the lines where the phase difference is 2πm, m = −4 … 4, from just past
+    the sources to the chart's line, and that line itself (dashed, x = 448.5). Built only while
+    shown.
+
+## Proof chart and equations
+
+The chart reads the line SCENE_SCREEN_L = 256 cells behind the middle of the barrier, x = 448.5,
+between columns 448 and 449: the line of the two-slit check. Every step adds h² there to a running
+exponential mean over about 8 periods, so the chart settles within a second of the waves arriving
+and follows changes; it depends only on the steps simulated, never on the wall clock. The mean is
+cleared at a reset, by *Calm water*, and when the slit gap or width changes.
+
+| Scene | Chart | Measured | Reference |
+|---|---|---|---|
+| Two slits | Bands behind the slits | The running mean of h² on every visible row, divided by its largest value, against the distance from the axis (cells) | cos²(Δφ/2), with Δφ the phase difference of the two paths on this grid: 1 exactly on every exact band (the test's reference) and 0 halfway between |
+| Two sources | Bands from two sources | The same, on the same line, L = 192.5 cells from the sources | The same, from the two point sources |
+| One slit | Behind one slit | The same | None |
+
+Δφ = κ(θ_a) r_a − κ(θ_b) r_b, with κ the far-field phase rate of a point source on this grid
+(`bands.c`, from the exact dispersion relation). Computing κ exactly costs about 16,000 sines, so
+the demo keeps a table of it from 0° to 45°, every 2.5°, folded onto any direction by the grid's
+eight symmetries and read with Catmull-Rom interpolation. The table is rebuilt only when the
+wavelength changes (a few milliseconds); its band positions match the exact ones to under 0.003
+cells over wavelengths 12–40, gaps 16–160 and both line distances, and the test checks band 1.
+
+Equations shown with live metrics:
+
+| Equation | Metrics |
+|---|---|
+| ∂²u/∂t² + 2β ∂u/∂t = c² ∇²u | Frequency |
+| sin(ω/2) = C √(sin²(k_x/2) + sin²(k_y/2)), C = ½ | Frequency |
+| Bright band m: κ(θ₁) r₁ − κ(θ₂) r₂ = 2πm | Band 1 measured (the peak within 10 cells of the exact band on each side of the running mean, refined by a parabola, both sides averaged) and exact |
+
+**Autoplay** (first scene, 7 s loop): three taps with the Drop tool, two behind the slits and one
+in front of the barrier, which ripple through the band pattern and teach the main tool.
 
 ## Equation and scheme
 
@@ -113,16 +156,21 @@ three periods (raised cosine), so switching them adds no burst of short waves.
 2. Walls: a second `DEMO_FIELD` with `DEMO_FLAG_MASK`.
 3. Sources: the source column as a dashed line, or the two point sources as points.
 4. The wall brush as a ghost circle while a wall tool is chosen.
+5. Overlays, when on: the exact band lines (`DEMO_LINES`, mono) and the paths to the pointer
+   (`DEMO_LINES`, heat palette).
 
 ## Tests
 
 | Check | Reference | Tolerance | How it is measured |
 |---|---|---|---|
-| **Bright bands 1 and 2, both sides (headline: band 2, mean of both sides)** | The path difference counted in the grid's own wavelengths: the phase along each path is κ(direction) × length, κ being the far-field phase rate of a point source from the scheme's exact dispersion relation (stationary phase), and a band is where the phases differ by 2πm. Solved by bisection in the test: 51.4 and 108.0 cells | 5% | The demo's own Two slits scene through the interface, with λ = 12, d = 64 and 7-cell slits. Mean of h² over 60 periods after 2,400 steps of settling, along the line L = 256 cells behind the middle of the barrier (x = 448.5, averaging columns 448 and 449). Each peak: highest sample within 10 cells of the reference position, refined by a parabola. The continuum formula √(L² + (y + d/2)²) − √(L² + (y − d/2)²) = mλ (49.2 and 104.2 cells, SPEC 10.2) and the error against it are printed with every run, for information. |
+| **Bright bands 1 and 2, both sides (headline: band 2, mean of both sides)** | The path difference counted in the grid's own wavelengths: the phase along each path is κ(direction) × length, κ being the far-field phase rate of a point source from the scheme's exact dispersion relation (stationary phase), and a band is where the phases differ by 2πm. Solved by bisection (`bands_position_exact` in `bands.c`): 51.4 and 108.0 cells | 5% | The demo's own Two slits scene through the interface, with λ = 12, d = 64 and 7-cell slits. Mean of h² over 60 periods after 2,400 steps of settling, along the line L = 256 cells behind the middle of the barrier (x = 448.5, averaging columns 448 and 449). Each peak: highest sample within 10 cells of the reference position, refined by a parabola. The continuum formula √(L² + (y + d/2)²) − √(L² + (y − d/2)²) = mλ (49.2 and 104.2 cells, SPEC 10.2) and the error against it are printed with every run, for information. |
 | Wave speed, 48.7 cells | The set speed, 0.5 cells per step | 1% | A long wavelength, where the grid's dispersion is 0.05%. The exact standing mode sin(kx x) sin(ky y) of a closed tank (kx = 21π/511, ky = π/287) oscillates at ω; its amplitude (the field projected onto the mode) is timed by zero crossings over about 30 periods, and speed = ω/\|k\|. |
 | Wave speed, 12.0 cells | The scheme's exact dispersion relation | 1% | The same with kx = 85π/511. This checks the solver at the shortest allowed wavelength, where the scheme itself is 0.86% slow. |
 | Energy, closed tank | Constant | 0.5% | Two drops in a closed tank (edges held at 0), no damping, 3,600 steps (10 s); worst \|E − E₀\|/E₀ of the conserved discrete energy above. |
 | Reflection at the edge | None | under 2% of the incoming height | A 16-cell wave packet (Gaussian envelope, σ = 24 cells) started moving right along a channel between walls on rows 40 and 248. The channel keeps it one guided mode, 2.2° off the normal, so nothing diffracts off the top and bottom edges into the probe. Largest \|u\| at the probe (x = 360) after step 600, over the largest before it. |
+| Live band chart | Both series filled with one point per visible row, every point finite, the measured one peaking at 1 | 0 bad points | The demo's frame straight after the two-slit check. |
+| Live band 1 reference | `bands_position_exact`, the reference above | 0.01 cells | The *Band 1, exact* metric, from the demo's κ table. |
+| Live band 1, measured | The same | 5% | The *Band 1, measured* metric, from the demo's running mean (about the last 8 periods). |
 
 **Why the band reference counts the grid's wavelengths.** The source is tuned so waves along x
 are exactly 12 cells long, but waves leaving the slits at an angle are slightly longer on this grid

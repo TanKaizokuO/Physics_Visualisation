@@ -11,6 +11,7 @@
 #include <stdio.h>
 
 #include "demo.h"
+#include "bands.h"
 #include "results.h"
 #include "ripple.h"
 #include "scene.h"
@@ -48,7 +49,7 @@
  * does. So the checked reference is the same path difference counted in the
  * scheme's own wavelengths: the phase gathered along each path is
  * kappa(direction) times its length, where kappa is the far-field phase rate
- * of a point source on this grid (grid_phase_rate below, from the exact
+ * of a point source on this grid (bands_phase_rate in bands.c, from the exact
  * dispersion relation), and a bright band is where the two phases differ by
  * 2 pi m. This is the footing of the 12-cell wave-speed check too, which is
  * measured against the exact dispersion relation. The formula's values (49.2
@@ -82,68 +83,9 @@ static double band_position(double L, double d, double target)
     return 0.5 * (lo + hi);
 }
 
-/* Wavenumber, radians per cell, of a wave at frequency omega whose crests
- * move in direction theta: the root of the scheme's dispersion relation
- *     sin^2(k cos(theta) / 2) + sin^2(k sin(theta) / 2) = sin^2(omega / 2) / C^2,
- * by bisection (the left side rises with k up to k = pi). */
-static double grid_k(double theta, double omega)
-{
-    const double target = sin(0.5 * omega) * sin(0.5 * omega) / (C * C);
-    const double cx = cos(theta), cy = sin(theta);
-    double lo = 0.0, hi = PI;
-    for (int i = 0; i < 100; i++) {
-        const double k = 0.5 * (lo + hi);
-        const double sx = sin(0.5 * k * cx), sy = sin(0.5 * k * cy);
-        if (sx * sx + sy * sy < target) lo = k;
-        else hi = k;
-    }
-    return 0.5 * (lo + hi);
-}
-
-/* Phase gathered per cell of distance by the far field of a point source, in
- * direction g. By stationary phase it is the largest k(theta) cos(theta - g)
- * over the crest directions theta: the wave whose energy travels along g.
- * The grid is only slightly anisotropic, so that theta lies within a few
- * hundredths of a radian of g; a golden-section search finds it. */
-static double grid_phase_rate(double g, double omega)
-{
-    const double r = 0.5 * (sqrt(5.0) - 1.0);
-    double a = g - 0.2, b = g + 0.2;
-    double x1 = b - r * (b - a), x2 = a + r * (b - a);
-    double f1 = grid_k(x1, omega) * cos(x1 - g), f2 = grid_k(x2, omega) * cos(x2 - g);
-    for (int i = 0; i < 80; i++) {
-        if (f1 < f2) {
-            a = x1;
-            x1 = x2;
-            f1 = f2;
-            x2 = a + r * (b - a);
-            f2 = grid_k(x2, omega) * cos(x2 - g);
-        } else {
-            b = x2;
-            x2 = x1;
-            f2 = f1;
-            x1 = b - r * (b - a);
-            f1 = grid_k(x1, omega) * cos(x1 - g);
-        }
-    }
-    return f1 > f2 ? f1 : f2;
-}
-
-/* y > 0 where the two paths' phases on this grid differ by 2 pi m, by
- * bisection; the difference rises monotonically with y. */
-static double band_position_grid(double L, double d, int m, double omega)
-{
-    double lo = 0.0, hi = 2.0 * L;
-    for (int i = 0; i < 100; i++) {
-        const double y = 0.5 * (lo + hi);
-        const double yf = y + 0.5 * d, yn = y - 0.5 * d; /* far and near slit */
-        const double phase = grid_phase_rate(atan2(yf, L), omega) * hypot(L, yf) -
-                             grid_phase_rate(atan2(yn, L), omega) * hypot(L, yn);
-        if (phase < 2.0 * PI * m) lo = y;
-        else hi = y;
-    }
-    return 0.5 * (lo + hi);
-}
+/* The reference itself, grid_k, the phase rate and the bisection for the
+ * exact band, lives in bands.c, so the demo's live chart draws the very same
+ * reference: bands_position_exact(L, d, m, omega). */
 
 /* Sub-cell position of the largest value of v[] within [a, b]. */
 static double peak_near(const double *v, int n, int a, int b)
@@ -210,7 +152,7 @@ static void check_two_slits(void)
     double band2_sum = 0.0;
     for (int m = 1; m <= 2; m++) {
         const double formula = band_position(L, d, m * lambda);
-        const double exact = band_position_grid(L, d, m, omega);
+        const double exact = bands_position_exact(L, d, m, omega);
         printf("     band %d: %.2f cells from the axis on this grid, %.2f by the formula (%+.2f%%)\n", m,
                exact, formula, (exact - formula) / formula * 100.0);
         for (int side = 1; side >= -1; side -= 2) {
@@ -228,11 +170,64 @@ static void check_two_slits(void)
             if (m == 2) band2_sum += measured;
         }
     }
-    const double exact2 = band_position_grid(L, d, 2, omega);
+    const double exact2 = bands_position_exact(L, d, 2, omega);
     const double mean2 = 0.5 * band2_sum;
     const double err2 = fabs(mean2 - exact2) / exact2;
     results_check("Second bright band vs the exact path difference on the grid (mean of both sides)", mean2,
                   exact2, err2, 0.05, "relative", err2 < 0.05 && bad_calls == 0, 1);
+}
+
+/* ---- Check 1b: the live band chart --------------------------------------------
+ * Straight after check 1, so the demo has run the two-slit scene (lambda 12,
+ * d 64, 7-cell slits) for 2,400 steps and more. Its frame must carry the
+ * band chart: the measured series and the reference, one point per visible
+ * row, every point finite, the measured one normalised to a peak of 1. The
+ * reference and the "Band 1, exact" metric come from the demo's table of
+ * kappa; the metric must match the test's own reference, bands_position_exact,
+ * to 0.01 cells, so the chart draws the reference the checks above use. The
+ * "Band 1, measured" metric, read from the demo's running mean of h^2 (about
+ * the last 8 periods), must lie within the 5% of the band checks. */
+static void check_live_chart(void)
+{
+    const double lambda = 12.0, gap = 64.0, L = 256.0;
+    const int width = 7;
+    const DemoFrame *f = demo_frame();
+    long points = 0, bad = 0;
+    double top = 0.0;
+    if (f->chart_count < 1 || f->charts[0].info != 0 || f->charts[0].series_count != 2) {
+        printf("     live chart: %d charts, first info %d with %d series\n", (int)f->chart_count,
+               f->chart_count > 0 ? (int)f->charts[0].info : -1, f->chart_count > 0 ? (int)f->charts[0].series_count : 0);
+        bad++;
+    } else {
+        for (int k = 0; k < 2; k++) {
+            const DemoSeries *sr = &f->charts[0].series[k];
+            if (sr->count != NY - 2 * RIPPLE_BAND || !sr->data) {
+                printf("     live chart: series %d has %d points\n", k, (int)sr->count);
+                bad++;
+                continue;
+            }
+            for (int j = 0; j < 2 * sr->count; j++) {
+                points++;
+                if (!isfinite(sr->data[j])) bad++;
+                if (k == 0 && j % 2 == 1 && sr->data[j] > top) top = sr->data[j];
+            }
+        }
+        if (fabs(top - 1.0) > 1e-6) bad++;
+    }
+    results_check("Live band chart: both series filled, every point finite, measured peak 1", (double)points,
+                  0.0, (double)bad, 0.0, "bad points", bad == 0 && points > 0, 0);
+
+    int first[2];
+    double centre[2];
+    ripple_slit_layout(SCENE_CENTRE_Y, gap, width, 2, first, centre);
+    const double exact = bands_position_exact(L, centre[1] - centre[0], 1, ripple_omega(lambda));
+    const double shown = f->metrics[M_BAND_EXACT];
+    results_check("Live chart's band 1 reference (kappa table) against the exact band 1", shown, exact,
+                  fabs(shown - exact), 0.01, "cells", fabs(shown - exact) < 0.01, 0);
+    const double measured = f->metrics[M_BAND_MEASURED];
+    const double err = fabs(measured - exact) / exact;
+    results_check("Live metric: band 1 from the running mean (mean of both sides) against exact", measured,
+                  exact, err, 0.05, "relative", err < 0.05, 0);
 }
 
 /* ---- Check 2: wave speed --------------------------------------------------------
@@ -396,6 +391,7 @@ int main(void)
 {
     results_begin("ripple");
     check_two_slits();
+    check_live_chart();
     check_wave_speed();
     check_energy();
     check_reflection();

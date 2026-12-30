@@ -10,6 +10,7 @@
 #include <math.h>
 #include <stdio.h>
 
+#include "demo.h"
 #include "pendulum.h"
 #include "results.h"
 
@@ -221,6 +222,57 @@ static void check_order(void)
                   fabs(ratio - 16.0), 4.0, "times", ratio >= 12.0 && ratio <= 20.0, 0);
 }
 
+/* ---- Check 5: the live charts and the live period ------------------------------
+ * Through the interface, as the page runs it: every scene for 6 s of 1/30 s
+ * frames with the default parameters. Every chart must have points in each
+ * series it sends, and every point must be finite. In the single-pendulum
+ * scene (90 degrees, at rest) the period metric, measured from zero crossings
+ * inside the demo, must match the exact-period metric to the 0.01% of the
+ * period check above: the page shows both beside T = 4 sqrt(L/g) K(...). */
+static void check_charts(void)
+{
+    enum { SCENES = 3, FRAMES = 180 };
+    long points = 0, bad = 0;
+    double period = NAN, period_exact = NAN;
+    for (int scene = 0; scene < SCENES; scene++) {
+        if (!demo_init(1, scene)) {
+            bad++;
+            continue;
+        }
+        for (int i = 0; i < FRAMES; i++) demo_advance(1.0f / 30.0f, 0.0f);
+        const DemoFrame *f = demo_frame();
+        if (f->chart_count < 2) {
+            printf("     charts: scene %d sends %d charts, expected 2\n", scene, (int)f->chart_count);
+            bad++;
+        }
+        for (int c = 0; c < f->chart_count && c < DEMO_MAX_CHARTS; c++) {
+            const DemoChart *ch = &f->charts[c];
+            if (ch->series_count < 1) bad++;
+            for (int k = 0; k < ch->series_count && k < DEMO_MAX_SERIES; k++) {
+                const DemoSeries *sr = &ch->series[k];
+                if (sr->count < 1 || !sr->data) {
+                    printf("     charts: scene %d chart %d series %d is empty\n", scene, c, k);
+                    bad++;
+                    continue;
+                }
+                for (int j = 0; j < 2 * sr->count; j++) {
+                    points++;
+                    if (!isfinite(sr->data[j])) bad++;
+                }
+            }
+        }
+        if (scene == 0) {
+            period = f->metrics[4];
+            period_exact = f->metrics[5];
+        }
+    }
+    results_check("Live charts: every series filled, every point finite (3 scenes, 6 s each)",
+                  (double)points, 0.0, (double)bad, 0.0, "bad points", bad == 0 && points > 0, 0);
+    const double err = fabs(period - period_exact) / period_exact;
+    results_check("Live period metric against the live exact-period metric (from 90 deg)", period,
+                  period_exact, err, 1e-4, "relative", err < 1e-4, 0);
+}
+
 int main(void)
 {
     results_begin("pendulum");
@@ -228,5 +280,6 @@ int main(void)
     check_period();
     check_modes();
     check_order();
+    check_charts();
     return results_end();
 }

@@ -1,13 +1,16 @@
 {
   "demo": "ripple",
   "build": "native",
-  "commit": "fd686b8",
+  "commit": "9767ff1",
   "checks": [
     {"name": "Bright band 1, upper side, cells from the axis (L = 256, d = 64)", "measured": 50.858850535574561, "reference": 51.353654266004796, "error": 0.0096352194892932071, "tolerance": 0.050000000000000003, "unit": "relative", "pass": true, "headline": false},
     {"name": "Bright band 1, lower side, cells from the axis (L = 256, d = 64)", "measured": 51.846832368005806, "reference": 51.353654266004796, "error": 0.0096035639342512327, "tolerance": 0.050000000000000003, "unit": "relative", "pass": true, "headline": false},
     {"name": "Bright band 2, upper side, cells from the axis (L = 256, d = 64)", "measured": 103.99348984719802, "reference": 107.98706535498414, "error": 0.036981980153438773, "tolerance": 0.050000000000000003, "unit": "relative", "pass": true, "headline": false},
     {"name": "Bright band 2, lower side, cells from the axis (L = 256, d = 64)", "measured": 105.14739299568706, "reference": 107.98706535498414, "error": 0.026296411981956116, "tolerance": 0.050000000000000003, "unit": "relative", "pass": true, "headline": false},
     {"name": "Second bright band vs the exact path difference on the grid (mean of both sides)", "measured": 104.57044142144254, "reference": 107.98706535498414, "error": 0.031639196067697439, "tolerance": 0.050000000000000003, "unit": "relative", "pass": true, "headline": true},
+    {"name": "Live band chart: both series filled, every point finite, measured peak 1", "measured": 960, "reference": 0, "error": 0, "tolerance": 0, "unit": "bad points", "pass": true, "headline": false},
+    {"name": "Live chart's band 1 reference (kappa table) against the exact band 1", "measured": 51.353286743164062, "reference": 51.353654266004796, "error": 0.00036752284073315877, "tolerance": 0.01, "unit": "cells", "pass": true, "headline": false},
+    {"name": "Live metric: band 1 from the running mean (mean of both sides) against exact", "measured": 51.430164337158203, "reference": 51.353654266004796, "error": 0.0014898661496822781, "tolerance": 0.050000000000000003, "unit": "relative", "pass": true, "headline": false},
     {"name": "Wave speed along x, wavelength 48.7 cells, against the set speed", "measured": 0.49974257160495456, "reference": 0.5, "error": 0.00051485679009088958, "tolerance": 0.01, "unit": "relative", "pass": true, "headline": false},
     {"name": "Wave speed along x, wavelength 12.0 cells, against the exact grid dispersion", "measured": 0.49571763304698141, "reference": 0.49571817221846709, "error": 1.0876572937959484e-06, "tolerance": 0.01, "unit": "relative", "pass": true, "headline": false},
     {"name": "Energy drift in a closed tank, no damping, 10 s (scheme's discrete energy)", "measured": 2.1203450629213903e-05, "reference": 0, "error": 2.1203450629213903e-05, "tolerance": 0.5, "unit": "%", "pass": true, "headline": false},
