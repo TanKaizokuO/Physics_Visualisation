@@ -53,3 +53,21 @@ page agent owns the manifest; new-demo agents send the entry in their report).
 
 Full `make test test-web web`, headless smoke test, fix, README update (true numbers from results/),
 commit by feature, push to main, check CI on GitHub.
+
+## B0 result (done): interface v2 as built
+
+- DemoFrame 692 bytes on wasm32: metrics[16] at 32, layers[8] at 96, chart_count at 512, charts[4] at 516.
+  DemoChart 44 bytes (kind DEMO_CHART_LINE, info = index into JSON "charts", series_count, x0 y0 x1 y1 with
+  x1 <= x0 meaning fit to data, series[2] of {count, data -> x,y pairs}), up to 4096 points per series.
+- JSON: "charts":[{"title","x","y","series":[names]}], "equations":[{"text","metrics":[ids]}],
+  "autoplay":{"loop_s","keys":[{"t","x","y","b"}]}, params may have "overlay":true (toggles only).
+- Hash convention: metrics with unit "hash" are 16-bit pieces, least significant first.
+- Helpers in shared/demo_kit.h: demo_kit_chart, demo_kit_chart_series, DemoKitTrace (SCROLL or THIN).
+  Chart data must not depend on wall-clock time (the interface test compares first frames).
+- web/js/runtime.js still drops the new info keys; the page agent (B2) adds them.
+
+## Waves (to avoid two agents editing the same files)
+
+- Wave 1: B1a proof (water, circles, destruction, cloth), B1b proof (pendulum, ripple, optics), B2 page,
+  B5 quantum, B6 gravity, B7 boxes, B8 softbody.
+- Wave 2, after wave 1 and the CI fix: B3 worker, B4 water threads, B9 screenshot and replay tests.
