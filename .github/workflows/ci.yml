@@ -112,6 +112,26 @@ jobs:
           source ~/emsdk/emsdk_env.sh
           make -j"$(nproc)" web
 
+      # Every demo of the built site in headless Chrome (preinstalled on the
+      # runner), with software WebGL 2 (SwiftShader: tools/smoke.mjs passes
+      # --use-angle=swiftshader --enable-unsafe-swiftshader, and --no-sandbox
+      # because CI is set): it loads, draws a canvas that is not blank, shows
+      # its controls and logs no console error, on a laptop and a phone
+      # viewport, after drags and every tool, action and scene.
+      - name: Smoke test the site in headless Chrome
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        run: make smoke
+
+      - name: Upload the smoke-test screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: build/shots/
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Upload the site
         uses: actions/upload-artifact@v4
         with:

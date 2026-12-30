@@ -38,6 +38,8 @@ contains no physics (ARC-2). Nothing in `engines/` includes anything from `share
 | `make test-web` | The same tests built with Emscripten and run in Node |
 | `make serve` | Serves `dist/` on localhost with the headers from `web/_headers` |
 | `make bench` | Times each demo natively |
+| `make smoke` | Headless Chrome opens every demo on a laptop and a phone viewport: no console errors, no blank canvas, screenshots in `build/shots/` |
+| `make shots-native` | One PNG per demo from the native viewer (`--shot FILE FRAMES [--drag]`) |
 
 Emscripten version is pinned in `tools/emsdk-version`. Locally: `source ~/.local/emsdk/emsdk_env.sh`.
 

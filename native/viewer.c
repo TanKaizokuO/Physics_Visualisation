@@ -6,13 +6,22 @@
  * a radius line for DEMO_FLAG_RING), lines (width, dashed), triangles (colour
  * per corner), fields (a texture recoloured on the CPU every changed frame),
  * the seven palettes, the five styles and additive blending. Water is drawn as
- * dots; the page's smooth surface is a web-only extra.
+ * dots; the page's smooth surface is a web-only extra. As on the page, SOLID
+ * layers (blobs that only feed the surface shader) are not drawn, and with
+ * the water demo's "Water" look, whose points are packed at the blob radius,
+ * water points are shrunk to the native dot radius (DOT_PER_BLOB).
  *
  * Keys: Space pause, R reset, 1-9 scenes, Tab / Shift+Tab tools, F1-F8
  * actions, "." one step while paused, Up/Down pick a parameter, Left/Right
  * change it by its step (Shift: 10 steps), H hides the text.
  *
- * Usage: <build> [--scene INDEX] [--seed N] [--paused] */
+ * Usage: <build> [--scene INDEX] [--seed N] [--paused] [--shot FILE FRAMES [--drag]]
+ *
+ * --shot draws FRAMES frames with a fixed step of 1/60 s and no time budget
+ * (so the picture does not depend on the machine's speed) into an offscreen
+ * 1280 x 800 image (so a tiling window manager cannot change its size), saves
+ * the last one as a PNG and exits; --drag adds a mouse drag across the middle
+ * of the view during the second quarter of the frames. */
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -31,6 +40,8 @@
 #endif
 
 #define FRAME_BUDGET_MS 12.0f
+#define SHOT_W          1280
+#define SHOT_H          800
 #define FONT            18
 #define LINE            22
 
@@ -42,6 +53,13 @@ static int      g_scene;     /* index into g_info.scenes */
 static int      g_paused;
 static int      g_selected;  /* index into g_info.params */
 static int      g_hide_text;
+/* The water demo's "Look" choice, found by name as the page does: its id and
+ * the index of its "Dots" option, or -1. */
+static int g_look_id = -1, g_look_dots = -1;
+
+/* Native dot radius over blob radius (0.62 / 2 particle spacings), as
+ * DOT_PER_BLOB in web/js/render/water.js. */
+#define DOT_PER_BLOB (0.62f / 2.0f)
 
 static double g_speed_sim, g_speed_real; /* accumulated over about one second */
 static float  g_speed = 1.0f;
@@ -245,11 +263,13 @@ static void draw_points(const DemoLayer *l, const ViewXf *t)
 {
     int ring = (l->flags & DEMO_FLAG_RING) != 0;
     int water = (l->flags & DEMO_FLAG_WATER) != 0;
+    /* Blob-sized water points (the "Water" look) are drawn at the dot radius. */
+    float rscale = 1.0f;
+    if (water && g_look_id >= 0 && (int)lroundf(demo_get_param(g_look_id)) != g_look_dots) rscale = DOT_PER_BLOB;
     for (int i = 0; i < l->count; i++) {
         const float *d = l->data + (size_t)i * DEMO_POINT_FLOATS;
         Vector2 p = to_screen(t, d[0], d[1]);
-        float r = d[2] * t->s;
-        if (water) r *= 1.15f; /* dots overlap a little, so the water reads as a body */
+        float r = d[2] * t->s * rscale;
         int style = style_of(d[5]);
         Color c = styled(palette(l->palette, d[4]), style);
         if (r < 1.0f) {
@@ -417,6 +437,8 @@ static void draw_frame(const DemoFrame *f, const ViewXf *t)
     for (int i = 0; i < lc; i++) {
         const DemoLayer *l = &f->layers[i];
         if (l->count <= 0 || !l->data) continue;
+        /* Solids only feed the page's water surface shader; never drawn directly. */
+        if (l->kind == DEMO_POINTS && (l->flags & DEMO_FLAG_SOLID) && !(l->flags & DEMO_FLAG_WATER)) continue;
         int additive = (l->flags & DEMO_FLAG_ADDITIVE) != 0;
         if (additive) BeginBlendMode(BLEND_ADDITIVE);
         switch (l->kind) {
@@ -583,15 +605,35 @@ static void info_warning(const char *msg, void *ctx)
     fprintf(stderr, "viewer: demo_info: %s\n", msg);
 }
 
+/* A synthetic drag for --shot --drag: across the middle of the view, from
+ * 30% to 70% of its width, during frames [frames/4, frames/2]; then release. */
+static void shot_drag(int frame, int frames, const float view[4])
+{
+    int start = frames / 4, end = frames / 2;
+    if (frame < start || frame > end + 1 || end <= start) return;
+    float t = (float)(frame - start) / (float)(end - start);
+    if (t > 1.0f) t = 1.0f;
+    float x = view[0] + (view[2] - view[0]) * (0.3f + 0.4f * t);
+    float y = view[1] + (view[3] - view[1]) * (0.45f + 0.1f * t);
+    demo_pointer(0, x, y, frame <= end ? DEMO_BUTTON_PRIMARY : DEMO_BUTTON_NONE);
+}
+
 int main(int argc, char **argv)
 {
     int start_scene = 0;
+    const char *shot_file = NULL;
+    int shot_frames = 0, shot_with_drag = 0;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--scene") == 0 && i + 1 < argc) start_scene = atoi(argv[++i]);
         else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc) g_seed = (uint32_t)strtoul(argv[++i], NULL, 10);
         else if (strcmp(argv[i], "--paused") == 0) g_paused = 1;
+        else if (strcmp(argv[i], "--shot") == 0 && i + 2 < argc) {
+            shot_file = argv[++i];
+            shot_frames = atoi(argv[++i]);
+            if (shot_frames < 1) shot_frames = 1;
+        } else if (strcmp(argv[i], "--drag") == 0) shot_with_drag = 1;
         else {
-            fprintf(stderr, "usage: %s [--scene INDEX] [--seed N] [--paused]\n", argv[0]);
+            fprintf(stderr, "usage: %s [--scene INDEX] [--seed N] [--paused] [--shot FILE FRAMES [--drag]]\n", argv[0]);
             return 2;
         }
     }
@@ -605,14 +647,47 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    for (int i = 0; i < g_info.param_count; i++) {
+        const InfoParam *p = &g_info.params[i];
+        char lower[64];
+        size_t n = 0;
+        for (; p->name[n] && n + 1 < sizeof lower; n++)
+            lower[n] = (char)((p->name[n] >= 'A' && p->name[n] <= 'Z') ? p->name[n] + 32 : p->name[n]);
+        lower[n] = '\0';
+        if (p->kind != INFO_CHOICE || strcmp(lower, "look") != 0) continue;
+        for (int k = 0; k < p->option_count; k++)
+            if (strstr(p->options[k], "Dots") || strstr(p->options[k], "dots")) {
+                g_look_id = p->id;
+                g_look_dots = k;
+            }
+    }
+
     char title[160];
     snprintf(title, sizeof title, "%s - Physics_Engines_Demo (%s)", g_info.name[0] ? g_info.name : DEMO_RESULT_NAME,
              DEMO_RESULT_NAME);
     SetTraceLogLevel(LOG_WARNING);
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
+    /* A shot needs no vsync: it draws as fast as it can, then exits. */
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT | (shot_file ? 0 : FLAG_VSYNC_HINT));
     InitWindow(1280, 800, title);
+    if (!IsWindowReady()) {
+        fprintf(stderr, "viewer: could not open a window\n");
+        return 1;
+    }
     SetWindowMinSize(480, 320);
-    SetTargetFPS(240); /* a ceiling in case vsync is not available */
+    SetTargetFPS(shot_file ? 0 : 240); /* a ceiling in case vsync is not available */
+    int frame_no = 0, status = 0;
+
+    /* A shot draws into this fixed-size image instead of the window. */
+    RenderTexture2D shot_target = { 0 };
+    if (shot_file) {
+        shot_target = LoadRenderTexture(SHOT_W, SHOT_H);
+        if (shot_target.id == 0) {
+            fprintf(stderr, "viewer: could not make a %d x %d render target\n", SHOT_W, SHOT_H);
+            CloseWindow();
+            return 1;
+        }
+    }
+    const int fixed_size = shot_file != NULL;
 
     load_scene(start_scene);
     const Color background = { 12, 14, 20, 255 }, world_bg = { 22, 25, 34, 255 };
@@ -620,14 +695,22 @@ int main(int argc, char **argv)
     float view[4] = { (float)g_info.world[0], (float)g_info.world[1], (float)g_info.world[2], (float)g_info.world[3] };
 
     while (!WindowShouldClose()) {
-        ViewXf t = make_view(view, GetScreenWidth(), GetScreenHeight());
-
-        handle_keys();
-        send_pointer(&t);
+        int cw = fixed_size ? SHOT_W : GetScreenWidth(), ch = fixed_size ? SHOT_H : GetScreenHeight();
+        ViewXf t = make_view(view, cw, ch);
 
         float dt = GetFrameTime();
+        float budget = FRAME_BUDGET_MS;
+        if (shot_file) {
+            if (shot_with_drag) shot_drag(frame_no, shot_frames, view);
+            dt = 1.0f / 60.0f;
+            budget = 0.0f; /* no limit: every frame simulates its full step */
+        } else {
+            handle_keys();
+            send_pointer(&t);
+        }
+
         if (!g_paused) {
-            float sim = demo_advance(dt, FRAME_BUDGET_MS);
+            float sim = demo_advance(dt, budget);
             g_speed_sim += sim;
             g_speed_real += dt;
             if (g_speed_real >= 1.0) {
@@ -640,10 +723,11 @@ int main(int argc, char **argv)
         const DemoFrame *f = demo_frame();
         if (f && f->view[2] > f->view[0] && f->view[3] > f->view[1]) {
             memcpy(view, f->view, sizeof view);
-            t = make_view(view, GetScreenWidth(), GetScreenHeight());
+            t = make_view(view, cw, ch);
         }
 
         BeginDrawing();
+        if (fixed_size) BeginTextureMode(shot_target);
         ClearBackground(background);
         DrawRectangleV((Vector2){ t.ox, t.oy }, (Vector2){ t.w, t.h }, world_bg);
         if (f) {
@@ -652,13 +736,35 @@ int main(int argc, char **argv)
             EndScissorMode();
         }
         if (!g_hide_text) draw_text_panel(f);
+        if (fixed_size) {
+            EndTextureMode();
+            /* Show the image in the window too, scaled to fit (render textures are upside down). */
+            ClearBackground(background);
+            float k = fminf((float)GetScreenWidth() / SHOT_W, (float)GetScreenHeight() / SHOT_H);
+            DrawTexturePro(shot_target.texture, (Rectangle){ 0, 0, SHOT_W, -SHOT_H },
+                           (Rectangle){ 0, 0, SHOT_W * k, SHOT_H * k }, (Vector2){ 0, 0 }, 0.0f, WHITE);
+        }
         EndDrawing();
+        if (shot_file && ++frame_no >= shot_frames) {
+            Image img = LoadImageFromTexture(shot_target.texture);
+            ImageFlipVertical(&img);
+            if (!img.data || !ExportImage(img, shot_file)) {
+                fprintf(stderr, "viewer: could not save %s\n", shot_file);
+                status = 1;
+            } else {
+                printf("viewer: saved %s (%d x %d, %d frames, sim %.2f s)\n", shot_file, img.width, img.height,
+                       frame_no, f ? (double)f->sim_time : 0.0);
+            }
+            UnloadImage(img);
+            break;
+        }
     }
+    if (shot_target.id) UnloadRenderTexture(shot_target);
 
     for (int i = 0; i < DEMO_MAX_LAYERS; i++) {
         if (g_fields[i].tex.id) UnloadTexture(g_fields[i].tex);
         free(g_fields[i].pixels);
     }
     CloseWindow();
-    return 0;
+    return status;
 }

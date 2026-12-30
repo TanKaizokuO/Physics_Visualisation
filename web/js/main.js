@@ -394,6 +394,14 @@ function restartScene() {
 function afterRestart() {
     controls.sync();
     updateLook();
+    // A scene may choose its own tool (Empty tank selects Pour): show that
+    // tool's hint. When it changed, show it even after the first touch, for
+    // a moment, as a tool change does.
+    const demo = state.demo;
+    if (demo) {
+        const hint = toolHint(demo) || demo.info.hint;
+        if (hint !== els.hint.textContent) showHint(hint);
+    }
     state.slowWindows = 0;
     loop.restartClock();
     loop.requestDraw();

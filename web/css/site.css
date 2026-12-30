@@ -303,7 +303,8 @@ kbd:first-child {
     align-items: flex-start;
     padding: 14px 18px;
     pointer-events: none;
-    background: linear-gradient(rgba(5, 7, 9, 0.55), rgba(5, 7, 9, 0) 84px);
+    /* A scrim, so the lede stays readable over bright fields (ripples). */
+    background: linear-gradient(rgba(5, 7, 9, 0.7), rgba(5, 7, 9, 0) 84px);
 }
 
 .lede {
@@ -488,6 +489,12 @@ kbd:first-child {
     border-radius: var(--radius);
     background: var(--panel);
     outline: none;
+}
+
+/* The panel scrolls on laptops (max-height): its parts keep their size, so
+ * none is squeezed and clipped (the readouts hide their overflow). */
+.panel > * {
+    flex-shrink: 0;
 }
 
 .panel.is-idle .readouts {
@@ -826,18 +833,19 @@ kbd:first-child {
 .readouts {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
-    gap: 1px;
     margin: 0;
     overflow: hidden;
     border: 1px solid var(--line);
     border-radius: 8px;
-    background: var(--line);
+    background: var(--bg-inset);
 }
 
+/* Hairlines between cells from each cell's own shadow, clipped at the box's
+ * edge, so a part-filled last row shows no odd-coloured empty cell. */
 .readout {
     min-width: 0;
     padding: 8px 10px 9px;
-    background: var(--bg-inset);
+    box-shadow: 1px 1px 0 0 var(--line);
 }
 
 .readout dt {
@@ -1233,10 +1241,15 @@ kbd:first-child {
         display: none;
     }
 
+    /* One scrolling row; its right edge fades, so tools past the edge show
+     * that there are more, and the end padding lets the last one scroll clear. */
     .seg--tools {
         flex-wrap: nowrap;
         overflow-x: auto;
         scrollbar-width: none;
+        padding-inline-end: 28px;
+        -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+        mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
     }
 
     .seg--tools::-webkit-scrollbar {
@@ -1263,10 +1276,23 @@ kbd:first-child {
 
     .stage-overlay {
         padding: 10px 12px;
+        background: linear-gradient(rgba(5, 7, 9, 0.7), rgba(5, 7, 9, 0) 44px);
     }
 
     .lede {
         font-size: 13px;
+    }
+
+    /* The stage is short on a phone: keep only the demo's name over it (the
+     * summary is in the picker and the About panel) and a smaller hint. */
+    .lede-text {
+        display: none;
+    }
+
+    .hint {
+        margin: 0;
+        padding: 5px 11px;
+        font-size: 12px;
     }
 
     .panel {

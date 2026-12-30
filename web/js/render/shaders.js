@@ -443,6 +443,10 @@ float cover(vec2 uv) {
     return smoothstep(0.2, 1.8, s.r + 2.0 * s.b);
 }
 
+float wet(vec2 uv) {
+    return smoothstep(0.2, 1.8, texture(u_field, uv).r);
+}
+
 void main() {
     vec2 uv = v_uv;
     // The outermost pixels repeat their neighbours, closing the thin gap that
@@ -466,8 +470,25 @@ void main() {
     }
     depth /= 24.0;
     up /= 7.6;
+    // below: how far under the surface (0 at it, 1 about 1.7 m down), from
+    // water found straight above at six distances. Deep water absorbs more
+    // light, so the body darkens towards the floor instead of reading as one
+    // flat colour. Each pixel shifts its six distances by its own fraction of
+    // a step (interleaved gradient noise), which turns the six steps into a
+    // smooth gradient with a fine grain; the samples alternate 24 px left and
+    // right, so the shadow under an overhang or a rising column fades out
+    // sideways instead of ending at a hard vertical edge. Water only: the
+    // side walls run straight up and would darken their edges.
+    float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float below = 0.0;
+    for (int i = 0; i < 6; i++) {
+        float side = float(i & 1) * 48.0 - 24.0;
+        below += wet(uv + vec2(side, (float(i) + j) * 45.0) * u_npx);
+    }
+    below /= 6.0;
     float total = s.r + 2.0 * s.b;
     vec3 col = mix(vec3(0.20, 0.62, 0.86), vec3(0.05, 0.27, 0.55), smoothstep(0.35, 0.98, depth));
+    col *= mix(1.06, 0.70, below);
     col = mix(col, vec3(0.30, 0.72, 0.90), 0.35 * (1.0 - smoothstep(0.1, 0.9, up)));
     float rim = 1.0 - smoothstep(T, T + 0.85, total);
     col = mix(col, vec3(0.66, 0.90, 1.00), 0.85 * rim);

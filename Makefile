@@ -14,11 +14,14 @@
 #   make test-web          runs them in Node       results/<build>-wasm.json
 #   make parity            circles: native hash against wasm hash (SPEC 12.3)
 #   make serve             serves dist/ with the headers from web/_headers
+#   make smoke             headless Chrome loads every demo in dist/   build/shots/*.png
+#   make shots-native      each native viewer saves one frame          build/shots/native-*.png
 #   make bench             times each build natively (bench-web: in Node)
 #   make help              lists every target, including the per-build ones
 #
 # Overrides: DEMO_DIRS (the demos/<name> folders to read), ENGINE_MKS, CC,
-# EMCC, NODE, RESULTS_DIR, IFACE_ARGS, BENCH_ARGS, HERO, PORT.
+# EMCC, NODE, RESULTS_DIR, IFACE_ARGS, BENCH_ARGS, HERO, PORT, SHOT_DIR,
+# SHOT_FRAMES, SMOKE_ARGS.
 
 .DEFAULT_GOAL := all
 .DELETE_ON_ERROR:
@@ -54,6 +57,9 @@ SIZE_REPORT := build/size-report.json
 
 HERO       ?= water-medium
 PORT       ?= 8080
+SHOT_DIR    ?= build/shots
+SHOT_FRAMES ?= 180
+SMOKE_ARGS  ?=
 IFACE_ARGS ?=
 BENCH_ARGS ?=
 
@@ -371,7 +377,7 @@ $(foreach d,$(DEMOS),$(if $(D_$(d)_VARIANTS),$(eval $(call VARIANTS_template,$(d
 # ---- Main targets ----------------------------------------------------------------
 
 .PHONY: all native tests-build web-tests-build test test-run test-web test-web-run \
-        web web-modules serve bench bench-web parity clean distclean help check-emcc raylib FORCE
+        web web-modules serve smoke shots-native bench bench-web parity clean distclean help check-emcc raylib FORCE
 
 all: native tests-build
 
@@ -406,6 +412,22 @@ web: web-modules
 serve:
 	@test -f $(DIST)/index.html || { echo "serve: $(DIST)/index.html is missing; run 'make web' first" >&2; exit 1; }
 	$(NODE) tools/serve.mjs $(DIST) --port $(PORT)
+
+# Headless Chrome (google-chrome, or CHROME=...) loads every demo of the built
+# site on a laptop and a phone viewport: no console errors, a canvas that is
+# not blank, controls built, drags and every tool, action and scene tried.
+# Screenshots and smoke.json go to $(SHOT_DIR). Run 'make web' first.
+smoke:
+	@test -f $(DIST)/index.html || { echo "smoke: $(DIST)/index.html is missing; run 'make web' first" >&2; exit 1; }
+	$(NODE) tools/smoke.mjs --dist $(DIST) --out $(SHOT_DIR) $(SMOKE_ARGS)
+
+# Each native viewer draws SHOT_FRAMES fixed steps of its first scene offscreen
+# and saves $(SHOT_DIR)/native-<build>.png (needs a display: X11 or XWayland).
+shots-native: $(VIEWERS)
+	@mkdir -p $(SHOT_DIR)
+	@for b in $(BUILDS); do \
+	  $(NATIVE_DIR)/$$b --shot $(SHOT_DIR)/native-$$b.png $(SHOT_FRAMES) || exit 1; \
+	done
 
 # One build at a time, so timings do not disturb each other.
 bench: $(BENCHES_NATIVE)
@@ -460,7 +482,7 @@ help:
 	@echo "Builds: $(or $(BUILDS),(none: no demos/*/demo.mk found))"
 	@echo
 	@echo "  make native | tests-build | test | web | web-tests-build | test-web"
-	@echo "  make serve [PORT=$(PORT)] | bench | bench-web | parity | clean | distclean"
+	@echo "  make serve [PORT=$(PORT)] | smoke | shots-native | bench | bench-web | parity | clean | distclean"
 	@echo
 	@echo "Per build (<b> is one of the builds above; a demo with variants also works):"
 	@echo "  make native-<b> | run-<b> | test-<b> | web-<b> | test-web-<b> | bench-<b>"
