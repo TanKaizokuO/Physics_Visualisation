@@ -69,20 +69,37 @@ number is typed here.
 |---|---|---|---|
 | Bonded tower standing for 60 s | The Towers scene through `demo.h`, default strength, 3,600 steps | No bond lost | Exact |
 | | The same run | The highest circle stays where it settled after the first second | 2 cm |
-| **Load that pulls a bonded strip apart** (headline) | A strip 6 circles wide and 14 rows high, its top row held by rods, the bottom 3 rows 40 times denser as a weight; gravity raised from 0 so the predicted break comes after about 12 s | Sum over the bonds below the top row of `F_break · cos θ`, θ each bond's angle to the pull | 10% |
+| **Load that pulls a bonded strip apart** (headline) | A strip 6 circles wide and 14 rows high, its top row held by rods, the bottom 3 rows 40 times denser as a weight, the even rows held at their length (below); gravity raised from 0 so the predicted break comes after about 12 s | Sum over the bonds below the top row of `F_break · cos θ`, θ each bond's angle to the pull | 10% |
 | Momentum through a collision | Gravity off, sleeping off: the wrecking ball at 6 m/s into a free 8 × 8 bonded block, 1 s | Total momentum stays the same | 0.1% |
 
 **Why the strip has a clean reference.** The rows are horizontal and the pull is vertical, so the
 bonds across a row interface are all diagonals at 30° to the pull (the horizontal bonds do not
 cross it). Under a vertical pull, a uniform stretch with every diagonal at the same tension is an
-exact equilibrium of this lattice: the sideways pulls on the end circles of the even rows are taken
-by the contacts between touching circles, and the odd rows need none. So the ten bonds of an
-interface reach their breaking force together. The interface under the anchored top row carries
-the most weight, and the strip should open there at `weight = 10 · F_break · cos 30°`. The load is
-raised through gravity because the engine applies gravity in every substep, while an impulse
-applied between steps would reach the bonds as a jolt. The measured load is gravity times the mass
-of everything cut off, at the step the grip loses its last bonded path to the top row. Bonds
-inside the grip are unbreakable: it is the clamp, not the specimen.
+exact equilibrium of this lattice, provided the even rows keep their length: both diagonals of an
+even row's end circle pull it inwards, and the row must push back without giving. The odd rows
+need nothing. Then the ten bonds of an interface reach their breaking force together. The
+interface under the anchored top row carries the most weight, and the strip should open there at
+`weight = 10 · F_break · cos 30°`. The load is raised through gravity because the engine applies
+gravity in every substep, while an impulse applied between steps would reach the bonds as a jolt.
+The measured load is gravity times the mass of everything cut off, at the step the grip loses its
+last bonded path to the top row. Bonds inside the grip are unbreakable: it is the clamp, not the
+specimen.
+
+**Why the even rows are held by rods.** In the demo's own structures nothing holds a row at its
+length. Contacts leave the first 1 mm of overlap alone (`SLOP` in `engines/circles/src/solver.c`),
+and the horizontal bonds are springs as soft as the diagonals. So under load the even rows narrow at
+their ends: the outermost diagonal of each interface loses part of its stretch and the one next to
+it takes more. The first run of this test (30 December 2026) was made that way. It opened at 90% of
+the reference, and not under the top row but three rows lower, where the strip is free to narrow; the
+top row is held in place by its rods. That is a real stress concentration of this lattice, not an
+error of the solver, but it means the ten bonds no longer share the load equally, so the reference
+no longer applies. In the test the even rows' horizontal bonds are therefore rods: rigid,
+unbreakable, and crossing no interface, so they change nothing in the reference except making its
+assumption true. The bonds stretch by about 3% before they break, which turns them slightly towards
+the pull and raises the expected load by under 1%; the reference keeps the undeformed 30°.
+
+A narrower strip, two circles wide, needs no rods, since mirror symmetry alone makes its two
+diagonals share the load; it was not chosen because it tests only two bonds.
 
 A design that was rejected: pulling along the rows. Then the horizontal bonds take most of the
 load. A 60° diagonal stretches only a quarter as much as a horizontal bond when the contacts stop
@@ -100,6 +117,10 @@ is a property of the engine that the Circles demo already shows.
   through contacts, so in practice bonds break in tension.
 - The force read from `peak` is the largest in any substep, so a sharp blow counts at full
   strength even if it lasts one substep (1/480 s).
+- Rows of a loaded structure narrow a little (contacts leave 1 mm of overlap alone, and bonds are
+  springs), so the bonds at a structure's edges share load unevenly and it breaks somewhat below
+  the sum of its bonds' strengths. The strip test holds its rows with rods to measure breaking
+  itself (see Tests).
 - The circles in a structure are all the same size; the lattice builder assumes it.
 - Building bonds checks every pair of a block, O(n²), once per scene load (about 400 circles per
   block here).

@@ -19,10 +19,17 @@
  * to the pull (horizontal bonds do not cross it). Even rows hold `cols`
  * circles and odd rows one fewer, so the strip is mirror symmetric. Under a
  * vertical pull, a uniform stretch with every diagonal at the same tension is
- * an exact equilibrium: horizontal pushes are taken by the contacts between
- * touching circles in the even rows. So all bonds of an interface reach their
- * breaking force together, and the interface below the anchored top row,
- * which carries the most weight, opens at weight = sum(F_break cos 30 deg).
+ * an exact equilibrium if the even rows keep their length: both diagonals of
+ * an even row's end circle pull it inwards, and something along the row must
+ * push back without giving. Contacts give (they leave 1 mm of overlap alone)
+ * and so do the horizontal bonds, which are springs; left to them, the even
+ * rows narrow at their ends, the outermost diagonals go slack by part of
+ * their stretch and their neighbours take more. So the even rows' horizontal
+ * bonds are rods here (rigid, unbreakable; they cross no interface). Then all
+ * bonds of an interface reach their breaking force together, and the
+ * interface below the anchored top row, which carries the most weight, opens
+ * at weight = sum(F_break cos 30 deg). See README.md for the first run, made
+ * without the rods.
  */
 #include <math.h>
 #include <stdio.h>
@@ -123,6 +130,16 @@ static int grip_attached(const PeWorld *w, const DxBonds *b, int n, float y0)
     return 1;
 }
 
+/* Turns bond k into a rod of its current length that never breaks. It stays in
+ * the bond table, so grip_attached() still follows it. */
+static void hold_length(PeWorld *w, DxBonds *b, int k)
+{
+    pe_remove_link(w, b->link[k]);
+    PeLinkDef rod = {.a = b->a[k], .b = b->b[k], .length = 0.0f, .kind = PE_LINK_ROD, .breakForce = 0.0f};
+    b->link[k] = pe_add_link(w, &rod);
+    b->breakForce[k] = 0.0f;
+}
+
 static void check_strip(void)
 {
     PeWorld *w = destruction_world();
@@ -140,12 +157,14 @@ static void check_strip(void)
     dx_bond_all(w, b, ids, n, DEMO_STRENGTH);
 
     /* Bonds inside the grip never break: the grip is the clamp, not the
-     * specimen. The reference is the interface under the top row. */
+     * specimen. Even rows keep their length (see the top of this file). The
+     * reference is the interface under the top row. */
     double reference = 0.0;
     for (int k = 0; k < b->count; k++) {
         const PeBody *A = pe_get(w, b->a[k]), *B = pe_get(w, b->b[k]);
         const int ra = row_of(A->y, y0), rb = row_of(B->y, y0);
         if (ra < STRIP_GRIP && rb < STRIP_GRIP) b->breakForce[k] = 0.0f;
+        if (ra == rb && ra % 2 == 0) hold_length(w, b, k);
         const int lo = ra < rb ? ra : rb, hi = ra < rb ? rb : ra;
         if (lo == STRIP_ROWS - 2 && hi == STRIP_ROWS - 1) {
             const double dx = B->x - A->x, dy = B->y - A->y;

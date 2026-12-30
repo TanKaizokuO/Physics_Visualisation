@@ -36,7 +36,8 @@ thread, 1.30 with 2, 1.2 with 4; at 32,000, 3.7 ms with 1 and 2.9-3.8 with 6. Th
 work runs 4.5x faster on 5 threads). The loss is bodies on the borders between threads, which change cores
 once per colour: about 4,300 cache lines per substep with 2 threads.
 
-Band mode, written on 2026-12-30 to remove that loss, and **not yet run or measured**. The world is cut
+Band mode, written on 2026-12-30 to remove that loss. Its tests pass (`check.sh`, TSan included, first run
+2026-12-30), but its speed is **not yet measured**. The world is cut
 into upright bands of about equal awake bodies, at level-0 grid columns. Each thread finds the pairs of
 its bands into its own part of `found` (scratch memory shared with `batch`), then the contacts are sorted
 by group: inner per band, border k between bands k and k + 1, and far. Each thread colours and solves its

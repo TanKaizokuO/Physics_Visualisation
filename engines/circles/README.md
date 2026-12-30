@@ -105,7 +105,10 @@ thread count, but not the same bits as band mode off, since the work is done in 
 approximate reciprocals; Emscripten turns each 8-wide operation into two exact 4-wide ones, and its
 `_mm_min_ps`/`_mm_max_ps` keep x86's choice of operand. `hypotf` was replaced by a plain square root,
 and the water zones' `acosf` by a copy of musl's, because C libraries round those differently. The
-native-against-web hash check (SPEC 12.3) has not been run yet.
+native-against-web hash check (SPEC 12.3, `make parity` at the repo root) was first run on
+2026-12-30: the Circles demo's default scene (Funnel and pegs, 3,000 circles, seed 1) gave the same
+`pe_hash()` after 3,600 steps natively (gcc, `-march=native`, AVX2) and in WebAssembly (Emscripten,
+SIMD128), recorded in `results/circles-parity.json`.
 
 ## Measured so far
 
@@ -143,8 +146,9 @@ threads. It is a guess, not a measurement.
   so pick a band count that your thread counts divide. When too many sleepers are hit at once, or a
   band's share of scratch memory runs out, pair finding is repeated on one thread for that step:
   the same result, slower.
-- Results repeat on one build. Native against web is expected to match (see above) but has not been
-  tested; scenes that set up bodies with `sinf`/`cosf` must compute those the same way on both.
+- Native against web has been compared on one scene, which sets up no body with `sinf`/`cosf` (see
+  above). Scenes that do must compute those the same way on both, since C libraries round them
+  differently.
 
 ## License
 
