@@ -1107,7 +1107,7 @@ int main(int argc, char **argv)
     }
 
     char title[160];
-    snprintf(title, sizeof title, "%s - Physics_Engines_Demo (%s)", g_info.name[0] ? g_info.name : DEMO_RESULT_NAME,
+    snprintf(title, sizeof title, "%s - Physics_Visualisation (%s)", g_info.name[0] ? g_info.name : DEMO_RESULT_NAME,
              DEMO_RESULT_NAME);
     SetTraceLogLevel(LOG_WARNING);
     /* A shot needs no vsync: it draws as fast as it can, then exits. */

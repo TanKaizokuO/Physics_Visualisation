@@ -17,7 +17,7 @@
 ![raylib 6.2](https://img.shields.io/badge/raylib-6.2-black?style=flat-square)
 ![Node 22](https://img.shields.io/badge/Node-22-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white)
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare_Workers-F38020?style=flat-square&logo=cloudflare&logoColor=white)
-[![CI](https://img.shields.io/github/actions/workflow/status/TanKaizokuO/Physics_Engines_Demo/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/TanKaizokuO/Physics_Engines_Demo/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/TanKaizokuO/Physics_Visualisation/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/TanKaizokuO/Physics_Visualisation/actions/workflows/ci.yml)
 [![MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
 </div>
@@ -189,8 +189,8 @@ warns if `emcc` is not the pinned version.
 ### In the browser
 
 ```sh
-git clone https://github.com/TanKaizokuO/Physics_Engines_Demo.git
-cd Physics_Engines_Demo
+git clone https://github.com/TanKaizokuO/Physics_Visualisation.git
+cd Physics_Visualisation
 source ~/.local/emsdk/emsdk_env.sh
 make -j"$(nproc)" web     # every WebAssembly module and the site, into dist/
 make serve                # http://127.0.0.1:8080/
@@ -399,5 +399,5 @@ downloads it at build time under its own zlib license.
 
 ## Contact
 
-Found a mistake? [Open an issue](https://github.com/TanKaizokuO/Physics_Engines_Demo/issues) or write to
+Found a mistake? [Open an issue](https://github.com/TanKaizokuO/Physics_Visualisation/issues) or write to
 [tanishqbhattacharjee22@gmail.com](mailto:tanishqbhattacharjee22@gmail.com).

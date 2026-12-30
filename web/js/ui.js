@@ -9,8 +9,8 @@ import { loadHeadline, formatMeasured } from './results.js';
 import { hashGroups, joinHash, hashHex } from './bitcheck.js';
 
 /** Where each demo's source lives; the demo id is appended. */
-export const SOURCE_BASE = 'https://github.com/TanKaizokuO/Physics_Engines_Demo/tree/main/demos/';
-const COMMIT_BASE = 'https://github.com/TanKaizokuO/Physics_Engines_Demo/commit/';
+export const SOURCE_BASE = 'https://github.com/TanKaizokuO/Physics_Visualisation/tree/main/demos/';
+const COMMIT_BASE = 'https://github.com/TanKaizokuO/Physics_Visualisation/commit/';
 
 /** Speeds below this are shown in the warning colour (and trigger WAT-3). */
 export const SLOW_SPEED = 0.95;

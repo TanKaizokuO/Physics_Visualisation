@@ -1,4 +1,4 @@
-# Physics_Engines_Demo
+# Physics_Visualisation
 
 Two C physics engines (SPH water, impulse-solver circles) and eleven demos (water, circles, pendulums,
 ripple tank, cloth, optics, destruction, quantum slits, gravity, boxes, soft bodies), each running

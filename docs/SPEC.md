@@ -7,11 +7,11 @@ Two C physics engines, plus new demos, running live on one public website.
 | Status | Draft 2, 30 December 2026. Code for every phase written on the night of 30 December, then run, fixed and extended the same day under `docs/PLAN-v2.md` (interface v2, four more demos, worker, threads, browser tests). Where this spec and the plan differ, the plan and `CLAUDE.md` describe what was built. |
 | Based on | The six-phase plan, and a read of both engines as they stood on 30 December 2026 at 01:41 IST |
 | Readers | The owner, and the agents who will build it |
-| Lives in | `Physics_Engines_Demo/docs/SPEC.md` |
+| Lives in | `Physics_Visualisation/docs/SPEC.md` |
 
 **Owner decisions, 30 December 2026.** These override the text below where they differ:
 
-- **One repo**, `Physics_Engines_Demo`, public under `TanKaizokuO`. The engines are plain folders in `engines/`, not submodules pinned to tags, so the "engine repo" and "submodule" wording below means those folders. Engine changes (6.4) are made there directly. The circle engine keeps its git history; the fluid engine had none.
+- **One repo**, `Physics_Visualisation`, public under `TanKaizokuO`. The engines are plain folders in `engines/`, not submodules pinned to tags, so the "engine repo" and "submodule" wording below means those folders. Engine changes (6.4) are made there directly. The circle engine keeps its git history; the fluid engine had none.
 - **MIT license** for everything (section 14, decision 1).
 - **Cloudflare Workers Static Assets** for hosting (decision 3).
 - **Cloth** uses its own small XPBD solver instead of the circle engine's ropes. The stretch trial in 10.3 could not be run first, and impulse ropes with 4 substeps usually stretch too much under a 25-node load.

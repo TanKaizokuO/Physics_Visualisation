@@ -6,7 +6,7 @@ C11, no dependencies. raylib is used only by `demo/`; nothing in `src/` may incl
 - Benchmarks: `taskset -c 0 ./build/bench [-t THREADS] [-b BANDS] [scene...]`. Cpus 0-5 are the fast cores
   here: use `taskset -c 0-5` with threads, and check first that nothing else is running on them
 - Single-thread build, as on the web: `cmake -S . -B build-nt -G Ninja -DPE_NO_THREADS=ON`
-- Inside Physics_Engines_Demo the root Makefile builds the engine from `engine.mk`; keep its source list
+- Inside Physics_Visualisation the root Makefile builds the engine from `engine.mk`; keep its source list
   and flags in step with `CMakeLists.txt`
 - Demo: `cmake -S . -B build-demo -G Ninja -DPE_DEMO=ON && cmake --build build-demo && ./build-demo/demo`
 - Demo logic without a window: `./build-demo/demo --selftest`; a picture: `--shot SCENE FRAMES FILE [speed|pressure]`
