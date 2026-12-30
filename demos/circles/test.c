@@ -15,6 +15,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static PeWorld *w;
 
@@ -404,9 +405,306 @@ static void charts_and_overlay(void)
     results_check("Live charts and the inside view are filled and finite", bad, 0, bad, 0, "problems", bad == 0, 0);
 }
 
-int main(void)
+/* ---- replays of recorded input ------------------------------------------------------ */
+
+/* An input log played back through the interface, one engine step per demo_advance with no
+ * time budget (a page at 60 Hz that keeps up), then pe_hash compared with the hash the log
+ * records. The native and the WebAssembly tests compare with the same recorded hash, so both
+ * passing means they agree bit for bit; `make parity` also compares the halves written to the
+ * results files (their names start with "State hash").
+ *
+ * Log format (tests/replays/<name>.replay), one item per line, '#' starts a comment:
+ *   seed N              seed for every demo_init (default 1)
+ *   world N             CIRCLES_P_WORLD before the first demo_init: 0 large, 1 small (default 0)
+ *   scene N             the first scene (default 0)
+ *   steps N             engine steps to run in all
+ *   S pointer X Y B     at step S: demo_pointer(0, X, Y, B); world units, B a DEMO_BUTTON_* mask
+ *   S param ID VALUE    at step S: demo_set_param(ID, VALUE)
+ *   S action ID         at step S: demo_action(ID)
+ *   S scene ID          at step S: demo_init(seed, ID), as the page's scene menu does
+ *   hash HEX            pe_hash after the last step, 16 hex digits
+ * The events of step S run in file order after S steps, just before the next demo_advance; S
+ * counts from the first demo_init and goes on across scene events. Every other parameter
+ * starts at its default. Numbers are read as doubles and rounded to float, as the page's
+ * calls round JavaScript numbers. `test-circles --record-replays` (make replays-update)
+ * replays every log natively and rewrites its hash line. */
+
+static const char *const replay_logs[] = {
+    "tests/replays/circles-drag.replay",
+    "tests/replays/circles-scene-spawn.replay",
+    "tests/replays/circles-gravity.replay",
+};
+#define REPLAY_LOGS ((int)(sizeof replay_logs / sizeof replay_logs[0]))
+#define REPLAY_MAX_EVENTS 4096
+#define REPLAY_MAX_BYTES (256 * 1024)
+#define REPLAY_MAX_LINE 256
+
+enum { REPLAY_POINTER, REPLAY_PARAM, REPLAY_ACTION, REPLAY_SCENE };
+
+typedef struct ReplayEvent {
+    long long step;
+    int kind, id, buttons;
+    float x, y, value;
+} ReplayEvent;
+
+typedef struct Replay {
+    uint32_t seed;
+    int world, scene, events, has_hash;
+    long long steps;
+    uint64_t hash;
+    long hash_at, hash_end; /* byte range of the hash line, for --record-replays */
+} Replay;
+
+static char replayText[REPLAY_MAX_BYTES];
+static ReplayEvent replayEvents[REPLAY_MAX_EVENTS];
+
+static int replay_long(const char *s, long long *out)
+{
+    char *end;
+    long long v = strtoll(s, &end, 10);
+    if (end == s || *end) return 0;
+    *out = v;
+    return 1;
+}
+
+static int replay_float(const char *s, float *out)
+{
+    char *end;
+    double v = strtod(s, &end);
+    if (end == s || *end || !isfinite(v)) return 0;
+    *out = (float)v;
+    return 1;
+}
+
+/* Reads a log into replayText and replayEvents; on failure prints why and returns 0. */
+static int replay_load(const char *file, Replay *r, long *size)
+{
+    *r = (Replay){.seed = 1, .steps = -1, .hash_at = -1, .hash_end = -1};
+    FILE *f = fopen(file, "rb");
+    if (!f) {
+        printf("     cannot read %s (the tests run from the repository root)\n", file);
+        return 0;
+    }
+    size_t n = fread(replayText, 1, sizeof replayText - 1, f);
+    fclose(f);
+    if (n == sizeof replayText - 1) {
+        printf("     %s is larger than %d bytes\n", file, REPLAY_MAX_BYTES - 1);
+        return 0;
+    }
+    replayText[n] = '\0';
+    *size = (long)n;
+    long at = 0, lineNo = 0;
+    long long lastStep = 0;
+    while (at < (long)n) {
+        long end = at;
+        while (end < (long)n && replayText[end] != '\n') end++;
+        lineNo++;
+        char line[REPLAY_MAX_LINE];
+        if (end - at >= REPLAY_MAX_LINE) {
+            printf("     %s:%ld: line too long\n", file, lineNo);
+            return 0;
+        }
+        memcpy(line, replayText + at, (size_t)(end - at));
+        line[end - at] = '\0';
+        char *hash = strchr(line, '#');
+        if (hash) *hash = '\0';
+        char *tok[6];
+        int nt = 0;
+        for (char *t = strtok(line, " \t\r"); t; t = strtok(NULL, " \t\r")) {
+            if (nt == 6) break;
+            tok[nt++] = t;
+        }
+        long long v = 0;
+        int ok = 1;
+        if (nt == 0) {
+            /* blank or comment */
+        } else if (nt == 2 && strcmp(tok[0], "seed") == 0) {
+            ok = replay_long(tok[1], &v) && v >= 0 && v <= 0xFFFFFFFFLL;
+            r->seed = (uint32_t)v;
+        } else if (nt == 2 && strcmp(tok[0], "world") == 0) {
+            ok = replay_long(tok[1], &v) && (v == CIRCLES_LARGE || v == CIRCLES_SMALL);
+            r->world = (int)v;
+        } else if (nt == 2 && strcmp(tok[0], "scene") == 0) {
+            ok = replay_long(tok[1], &v) && v >= 0 && v < CIRCLES_SCENES;
+            r->scene = (int)v;
+        } else if (nt == 2 && strcmp(tok[0], "steps") == 0) {
+            ok = replay_long(tok[1], &r->steps) && r->steps > 0;
+        } else if (nt == 2 && strcmp(tok[0], "hash") == 0) {
+            char *e;
+            unsigned long long hv = strtoull(tok[1], &e, 16);
+            ok = strlen(tok[1]) == 16 && *e == '\0';
+            r->hash = (uint64_t)hv;
+            r->has_hash = 1;
+            r->hash_at = at;
+            r->hash_end = end;
+        } else if (nt >= 3 && replay_long(tok[0], &v)) {
+            ReplayEvent ev = {.step = v};
+            long long id = 0;
+            if (r->events == REPLAY_MAX_EVENTS) {
+                printf("     %s: more than %d events\n", file, REPLAY_MAX_EVENTS);
+                return 0;
+            }
+            if (strcmp(tok[1], "pointer") == 0 && nt == 5) {
+                ev.kind = REPLAY_POINTER;
+                ok = replay_float(tok[2], &ev.x) && replay_float(tok[3], &ev.y) && replay_long(tok[4], &id) &&
+                     id >= 0 && id <= (DEMO_BUTTON_PRIMARY | DEMO_BUTTON_SECONDARY);
+                ev.buttons = (int)id;
+            } else if (strcmp(tok[1], "param") == 0 && nt == 4) {
+                ev.kind = REPLAY_PARAM;
+                ok = replay_long(tok[2], &id) && id >= 0 && id < CIRCLES_PARAMS && replay_float(tok[3], &ev.value);
+                ev.id = (int)id;
+            } else if (strcmp(tok[1], "action") == 0 && nt == 3) {
+                ev.kind = REPLAY_ACTION;
+                ok = replay_long(tok[2], &id) && id >= 0 && id < CIRCLES_ACTIONS;
+                ev.id = (int)id;
+            } else if (strcmp(tok[1], "scene") == 0 && nt == 3) {
+                ev.kind = REPLAY_SCENE;
+                ok = replay_long(tok[2], &id) && id >= 0 && id < CIRCLES_SCENES;
+                ev.id = (int)id;
+            } else {
+                ok = 0;
+            }
+            if (ok && (v < 0 || v < lastStep)) {
+                printf("     %s:%ld: step %lld comes after step %lld\n", file, lineNo, v, lastStep);
+                return 0;
+            }
+            lastStep = v;
+            replayEvents[r->events++] = ev;
+        } else {
+            ok = 0;
+        }
+        if (!ok) {
+            printf("     %s:%ld: cannot read this line\n", file, lineNo);
+            return 0;
+        }
+        at = end + 1;
+    }
+    if (r->steps <= 0) {
+        printf("     %s: no \"steps\" line\n", file);
+        return 0;
+    }
+    if (r->events > 0 && replayEvents[r->events - 1].step >= r->steps) {
+        printf("     %s: an event at step %lld, but the log runs %lld steps\n", file,
+               replayEvents[r->events - 1].step, r->steps);
+        return 0;
+    }
+    return 1;
+}
+
+/* Plays a loaded log; *grabbed says whether the hand held a circle at some step. */
+static uint64_t replay_run(const Replay *r, int *grabbed)
+{
+    /* The defaults of demo.c's parameter table: the other checks change some of them. */
+    static const float defaults[CIRCLES_PARAMS] = {
+        [CIRCLES_P_TOOL] = TOOL_HAND, [CIRCLES_P_WORLD] = CIRCLES_LARGE, [CIRCLES_P_GRAVITY] = 9.81f,
+        [CIRCLES_P_DIRECTION] = 0, [CIRCLES_P_BOUNCE] = 0.2f, [CIRCLES_P_FRICTION] = 0.5f,
+        [CIRCLES_P_COLOUR] = COLOUR_MATERIAL, [CIRCLES_P_CONTACTS] = 0,
+    };
+    for (int i = 0; i < CIRCLES_PARAMS; i++) demo_set_param(i, defaults[i]);
+    demo_set_param(CIRCLES_P_WORLD, (float)r->world);
+    *grabbed = 0;
+    if (!demo_init(r->seed, r->scene)) return 0;
+    int e = 0;
+    for (long long s = 0; s < r->steps; s++) {
+        for (; e < r->events && replayEvents[e].step == s; e++) {
+            const ReplayEvent *ev = &replayEvents[e];
+            if (ev->kind == REPLAY_POINTER) demo_pointer(0, ev->x, ev->y, ev->buttons);
+            else if (ev->kind == REPLAY_PARAM) demo_set_param(ev->id, ev->value);
+            else if (ev->kind == REPLAY_ACTION) demo_action(ev->id);
+            else if (!demo_init(r->seed, ev->id)) return 0;
+        }
+        demo_advance(PE_DT, 0);
+        (void)demo_frame(); /* as the page reads one after each advance */
+        *grabbed |= w->drag.active;
+    }
+    return pe_hash(w);
+}
+
+/* --record-replays: the log with its hash line replaced (or added at the end). */
+static int replay_record(const char *file, const Replay *r, long size, uint64_t got)
+{
+    static char out[REPLAY_MAX_BYTES + 64];
+    char line[40];
+    snprintf(line, sizeof line, "hash %016llx", (unsigned long long)got);
+    long n = 0;
+    if (r->has_hash) {
+        memcpy(out, replayText, (size_t)r->hash_at);
+        n = r->hash_at;
+        n += sprintf(out + n, "%s", line);
+        memcpy(out + n, replayText + r->hash_end, (size_t)(size - r->hash_end));
+        n += size - r->hash_end;
+    } else {
+        memcpy(out, replayText, (size_t)size);
+        n = size;
+        if (n > 0 && out[n - 1] != '\n') out[n++] = '\n';
+        n += sprintf(out + n, "%s\n", line);
+    }
+    FILE *f = fopen(file, "wb");
+    if (!f || fwrite(out, 1, (size_t)n, f) != (size_t)n) {
+        if (f) fclose(f);
+        printf("cannot write %s\n", file);
+        return 0;
+    }
+    fclose(f);
+    printf("%s: %s%s\n", file, line, r->has_hash && r->hash == got ? " (unchanged)" : "");
+    return 1;
+}
+
+static void replays(void)
+{
+    for (int i = 0; i < REPLAY_LOGS; i++) {
+        const char *file = replay_logs[i];
+        const char *base = strrchr(file, '/');
+        char label[32];
+        snprintf(label, sizeof label, "%s", base ? base + 1 : file);
+        char *dot = strrchr(label, '.');
+        if (dot) *dot = '\0';
+        Replay r;
+        long size = 0;
+        int grabbed = 0;
+        int loaded = replay_load(file, &r, &size);
+        uint64_t got = loaded ? replay_run(&r, &grabbed) : 0;
+        int pass = loaded && r.has_hash && got == r.hash;
+        if (loaded)
+            printf("     %s: %d events over %lld steps, %d circles at the end%s; pe_hash %016llx, recorded %s%016llx\n",
+                   label, r.events, r.steps, w->bodyCount, grabbed ? ", the hand held a circle" : "",
+                   (unsigned long long)got, r.has_hash ? "" : "(none) ", (unsigned long long)r.hash);
+        char name[96];
+        double hi = (double)(uint32_t)(got >> 32), lo = (double)(uint32_t)(got & 0xFFFFFFFFu);
+        double rhi = (double)(uint32_t)(r.hash >> 32), rlo = (double)(uint32_t)(r.hash & 0xFFFFFFFFu);
+        snprintf(name, sizeof name, "State hash after replay %s (%lld steps, high 32 bits)", label, loaded ? r.steps : 0LL);
+        results_check(name, hi, rhi, fabs(hi - rhi), 0, "", pass, 0);
+        snprintf(name, sizeof name, "State hash after replay %s (%lld steps, low 32 bits)", label, loaded ? r.steps : 0LL);
+        results_check(name, lo, rlo, fabs(lo - rlo), 0, "", pass, 0);
+    }
+}
+
+/* make replays-update: replay every log natively and write the hash it gives. */
+static int record_replays(void)
+{
+    int failed = 0;
+    for (int i = 0; i < REPLAY_LOGS; i++) {
+        Replay r;
+        long size = 0;
+        int grabbed = 0;
+        if (!replay_load(replay_logs[i], &r, &size)) {
+            failed++;
+            continue;
+        }
+        uint64_t got = replay_run(&r, &grabbed);
+        failed += !replay_record(replay_logs[i], &r, size, got);
+    }
+    return failed ? 1 : 0;
+}
+
+int main(int argc, char **argv)
 {
     w = circles_world();
+    if (argc == 2 && strcmp(argv[1], "--record-replays") == 0) return record_replays();
+    if (argc > 1) {
+        fprintf(stderr, "usage: %s [--record-replays]\n", argv[0]);
+        return 2;
+    }
     results_begin("circles");
     frame_holds_live_circles();
     repeats();
@@ -417,5 +715,6 @@ int main(void)
     uint64_t recorded = state_hash();
     parity_metrics(recorded);
     charts_and_overlay();
+    replays();
     return results_end();
 }

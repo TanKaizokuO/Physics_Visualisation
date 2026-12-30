@@ -1,0 +1,18 @@
+# Gravity change: Funnel and pegs, large world, seed 1. Gravity strength and direction move
+# as the sliders (or tilt) would move them, then bounce and friction, then gravity goes off
+# and comes back at its default.
+# Format: demos/circles/test.c, "replays of recorded input". Update the hash with make replays-update.
+seed 1
+world 0
+scene 0
+steps 900
+# step  event  values
+120 param 2 20
+240 param 3 45
+360 param 3 -90
+480 param 4 0.6
+480 param 5 0.1
+600 param 2 0
+700 param 2 9.81
+700 param 3 0
+hash 31ff9c87ec80d87c
