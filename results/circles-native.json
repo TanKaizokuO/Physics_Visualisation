@@ -1,7 +1,7 @@
 {
   "demo": "circles",
   "build": "native",
-  "commit": "38fad6f",
+  "commit": "56d2afd",
   "checks": [
     {"name": "Frame holds exactly the live circles after erasing", "measured": 52, "reference": 52, "error": 0, "tolerance": 0, "unit": "circles", "pass": true, "headline": false},
     {"name": "Same seed and scene repeat bit for bit (6 runs, each twice)", "measured": 0, "reference": 0, "error": 0, "tolerance": 0, "unit": "runs", "pass": true, "headline": false},

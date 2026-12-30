@@ -146,16 +146,6 @@ export const DEMOS = Object.freeze([
         wasm: 'demos/gravity.wasm',
     },
     {
-        id: 'boxes',
-        title: 'Boxes',
-        blurb: 'Rigid boxes that stack, topple, break free of joints and slice in two.',
-        poster: 'posters/boxes.svg',
-        // World -0.3..16.3 x -0.3..9 m.
-        aspect: (16.3 + 0.3) / (9 + 0.3),
-        module: 'demos/boxes.mjs',
-        wasm: 'demos/boxes.wasm',
-    },
-    {
         id: 'softbody',
         title: 'Soft bodies',
         blurb: 'Jelly blobs and a balloon: rings of circles on springs, filled with an ideal gas.',

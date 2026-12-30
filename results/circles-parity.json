@@ -1,7 +1,7 @@
 {
   "demo": "circles",
   "build": "parity",
-  "commit": "38fad6f",
+  "commit": "56d2afd",
   "checks": [
     {
       "name": "State hashes equal, native against WebAssembly (bit for bit)",

@@ -1,7 +1,7 @@
 {
   "demo": "optics",
   "build": "native",
-  "commit": "38fad6f",
+  "commit": "56d2afd",
   "checks": [
     {"name": "Refraction angle vs Snell's law, 0-89 deg from air, 0-40 from glass (max error)", "measured": 2.5444437451708134e-14, "reference": 0, "error": 2.5444437451708134e-14, "tolerance": 0.001, "unit": "deg", "pass": true, "headline": false},
     {"name": "Critical angle, n = 1.5168, by bisection on the trace", "measured": 41.245190369612644, "reference": 41.245190369612644, "error": 0, "tolerance": 0.01, "unit": "deg", "pass": true, "headline": false},

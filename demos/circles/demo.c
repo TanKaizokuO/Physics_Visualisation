@@ -811,10 +811,13 @@ const DemoFrame *demo_frame(void)
     }
 
     float alpha = demo_kit_alpha(&g.stepper);
-    f->view[0] = 0;
+    /* The laptop world is shown 12% closer: centred across, floor kept at the bottom. The view
+     * only frames the picture; the pointer follows it, and physics is unchanged. */
+    const float zoom = g.size == CIRCLES_LARGE ? 0.88f : 1.0f;
+    f->view[0] = 0.5f * world.width * (1.0f - zoom);
     f->view[1] = 0;
-    f->view[2] = world.width;
-    f->view[3] = world.height;
+    f->view[2] = f->view[0] + world.width * zoom;
+    f->view[3] = world.height * zoom;
     f->sim_time = (float)g.stepper.sim_time;
 
     pack_walls(&f->layers[CIRCLES_L_WALLS]);

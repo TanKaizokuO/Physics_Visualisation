@@ -1080,10 +1080,12 @@ void demo_action(int id)
 const DemoFrame *demo_frame(void)
 {
     DemoFrame *f = &g.frame;
-    f->view[0] = 0.0f;
-    f->view[1] = 0.0f;
-    f->view[2] = (float)WORLD_W;
-    f->view[3] = (float)WORLD_H;
+    /* Shown 12% closer, centred on the bench; rays still run to the world's edges. */
+    const float zoom = 0.88f;
+    f->view[0] = 0.5f * (float)WORLD_W * (1.0f - zoom);
+    f->view[1] = 0.5f * (float)WORLD_H * (1.0f - zoom);
+    f->view[2] = f->view[0] + (float)WORLD_W * zoom;
+    f->view[3] = f->view[1] + (float)WORLD_H * zoom;
     f->metric_count = M_COUNT; /* always matches the "metrics" list */
     f->chart_count = 0;
     for (int i = 0; i < M_COUNT; i++) f->metrics[i] = 0.0f;
