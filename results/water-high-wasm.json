@@ -1,0 +1,25 @@
+{
+  "demo": "water-high",
+  "build": "wasm",
+  "commit": "fd686b8",
+  "checks": [
+    {"name": "Frame packs each fluid particle once (Dots look)", "measured": 1800, "reference": 1800, "error": 0, "tolerance": 0, "unit": "particles", "pass": true, "headline": false},
+    {"name": "Dam front vs Martin & Moyce (1952): mean error, time aligned at Z = 1.44", "measured": 2.5683966288924878, "reference": 0, "error": 2.5683966288924878, "tolerance": 10, "unit": "%", "pass": true, "headline": true},
+    {"name": "Dam front: worst error, time aligned (information)", "measured": 4.4200370842254699, "reference": null, "error": 4.4200370842254699, "tolerance": null, "unit": "%", "pass": true, "headline": false},
+    {"name": "Dam front: mean error without the time alignment (information)", "measured": 9.5721913632739586, "reference": null, "error": 9.5721913632739586, "tolerance": null, "unit": "%", "pass": true, "headline": false},
+    {"name": "Still tank: bottom pressure against rho g h", "measured": 101.44441760104232, "reference": 100, "error": 1.4444176010423249, "tolerance": 5, "unit": "%", "pass": true, "headline": false},
+    {"name": "Still tank: largest compression", "measured": 0.24594340939074755, "reference": 0, "error": 0.24594340939074755, "tolerance": 1, "unit": "%", "pass": true, "headline": false},
+    {"name": "Still tank: fastest particle over the last second", "measured": 0.012541046366095543, "reference": 0, "error": 0.012541046366095543, "tolerance": 0.070000000298023224, "unit": "m/s", "pass": true, "headline": false},
+    {"name": "Still tank: surface within 2 particle spacings of 1.2 m", "measured": 1.201451301574707, "reference": 1.2, "error": 0.0014513015747070757, "tolerance": 0.079999998211860657, "unit": "m", "pass": true, "headline": false},
+    {"name": "Dam break: peak compression of any particle", "measured": 12.243611365556717, "reference": 0, "error": 12.243611365556717, "tolerance": 15, "unit": "%", "pass": true, "headline": false},
+    {"name": "Dam break: mean compression, highest over the run", "measured": 0.23622822482138872, "reference": 0, "error": 0.23622822482138872, "tolerance": 1, "unit": "%", "pass": true, "headline": false},
+    {"name": "Dam break: energy never rises above the start", "measured": 0.079771017352059381, "reference": 0, "error": 0.079771017352059381, "tolerance": 1, "unit": "%", "pass": true, "headline": false},
+    {"name": "Dam break: settled volume from the mean height", "measured": 0.60965687157493087, "reference": 0.5999999848427251, "error": 1.6094811626932159, "tolerance": 5, "unit": "%", "pass": true, "headline": false},
+    {"name": "Dam break: particles kept", "measured": 6000, "reference": 6000, "error": 0, "tolerance": 0, "unit": "particles", "pass": true, "headline": false},
+    {"name": "Dam break: no invalid numbers", "measured": 1, "reference": 1, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false},
+    {"name": "Dam break: neighbour lists never overflow", "measured": 0, "reference": 0, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false},
+    {"name": "Sleep: the falling drop comes to rest and the physics stops", "measured": 50, "reference": 0, "error": 50, "tolerance": 120, "unit": "s", "pass": true, "headline": false},
+    {"name": "Sleep: frames are marked unchanged while nothing touches the water", "measured": 0, "reference": 0, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false},
+    {"name": "Sleep: a touch wakes the water", "measured": 1, "reference": 1, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false}
+  ]
+}

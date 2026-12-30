@@ -1,0 +1,13 @@
+{
+  "demo": "pendulum",
+  "build": "native",
+  "commit": "fd686b8",
+  "checks": [
+    {"name": "Energy drift, double pendulum from 120 deg, 60 s, no damping (of fixed scale)", "measured": 6.2348144090082013e-07, "reference": 0, "error": 6.2348144090082013e-07, "tolerance": 0.01, "unit": "%", "pass": true, "headline": true},
+    {"name": "Exact period ratio 2K(sin 45 deg)/pi from the AGM, against 1.18034", "measured": 1.180340599016096, "reference": 1.1803399999999999, "error": 5.9901609605894635e-07, "tolerance": 5.0000000000000004e-06, "unit": "absolute", "pass": true, "headline": false},
+    {"name": "Period released from 90 deg, in small-swing periods, against 2K/pi", "measured": 1.1803405990165505, "reference": 1.180340599016096, "error": 3.8507978685171097e-13, "tolerance": 0.0001, "unit": "relative", "pass": true, "headline": false},
+    {"name": "Small swings, slow mode: omega^2 against (g/L)(2 - sqrt 2)", "measured": 5.7465639781048496, "reference": 5.746564953119937, "error": 1.6966920156450746e-07, "tolerance": 0.001, "unit": "relative", "pass": true, "headline": false},
+    {"name": "Small swings, fast mode: omega^2 against (g/L)(2 + sqrt 2)", "measured": 33.493310943302262, "reference": 33.493435046880066, "error": 3.70531053712392e-06, "tolerance": 0.001, "unit": "relative", "pass": true, "headline": false},
+    {"name": "Halving the step (1/240 s to 1/480 s) divides the error by", "measured": 14.464953961783111, "reference": 16, "error": 1.5350460382168887, "tolerance": 4, "unit": "times", "pass": true, "headline": false}
+  ]
+}

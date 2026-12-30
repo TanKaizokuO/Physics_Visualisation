@@ -1,0 +1,15 @@
+{
+  "demo": "optics",
+  "build": "native",
+  "commit": "fd686b8",
+  "checks": [
+    {"name": "Refraction angle vs Snell's law, 0-89 deg from air, 0-40 from glass (max error)", "measured": 2.5444437451708134e-14, "reference": 0, "error": 2.5444437451708134e-14, "tolerance": 0.001, "unit": "deg", "pass": true, "headline": false},
+    {"name": "Critical angle, n = 1.5168, by bisection on the trace", "measured": 41.245190369612644, "reference": 41.245190369612644, "error": 0, "tolerance": 0.01, "unit": "deg", "pass": true, "headline": false},
+    {"name": "Minimum deviation, 60 deg prism, n = 1.5168", "measured": 38.646695472499871, "reference": 38.646695472499864, "error": 7.1054273576010019e-15, "tolerance": 0.01, "unit": "deg", "pass": true, "headline": true},
+    {"name": "Lens focus, biconvex R 15 d 0.8, thick-lens lensmaker (rel. error)", "measured": 14.379318354641981, "reference": 14.379318354614886, "error": 1.8842875721348952e-12, "tolerance": 0.01, "unit": "cm", "pass": true, "headline": false},
+    {"name": "Lens focus, plano-convex R 12 d 1, thick-lens lensmaker (rel. error)", "measured": 22.560531541067935, "reference": 22.560531541064133, "error": 1.6849796421672571e-13, "tolerance": 0.01, "unit": "cm", "pass": true, "headline": false},
+    {"name": "Reflected + refracted power at one surface, s and p (max error)", "measured": 100.00000000000004, "reference": 100, "error": 4.4408920985006262e-14, "tolerance": 0.0001, "unit": "%", "pass": true, "headline": false},
+    {"name": "Stopping rule: surfaces met by a trapped ray", "measured": 32, "reference": 32, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false},
+    {"name": "Stopping rule: weakest drawn ray (0.5% cut-off)", "measured": 3.9445900062808801, "reference": 0.5, "error": 0, "tolerance": 0, "unit": "%", "pass": true, "headline": false}
+  ]
+}

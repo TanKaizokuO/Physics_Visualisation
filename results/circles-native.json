@@ -1,0 +1,17 @@
+{
+  "demo": "circles",
+  "build": "native",
+  "commit": "fd686b8",
+  "checks": [
+    {"name": "Frame holds exactly the live circles after erasing", "measured": 52, "reference": 52, "error": 0, "tolerance": 0, "unit": "circles", "pass": true, "headline": false},
+    {"name": "Same seed and scene repeat bit for bit (6 runs, each twice)", "measured": 0, "reference": 0, "error": 0, "tolerance": 0, "unit": "runs", "pass": true, "headline": false},
+    {"name": "A different seed builds a different scene", "measured": 1, "reference": 1, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false},
+    {"name": "Momentum through collisions of 800 circles, gravity off", "measured": 1.5843341907115203e-05, "reference": 0, "error": 1.5843341907115203e-05, "tolerance": 0.10000000000000001, "unit": "%", "pass": true, "headline": false},
+    {"name": "Free fall for 1 s: height against semi-implicit Euler", "measured": 30.074562072753906, "reference": 30.074561775554244, "error": 2.9719966221364302e-07, "tolerance": 0.001, "unit": "m", "pass": true, "headline": false},
+    {"name": "Free fall for 1 s: speed against semi-implicit Euler", "measured": -9.8100128173828125, "reference": -9.8100009312480907, "error": 1.1886134721805774e-05, "tolerance": 0.001, "unit": "m/s", "pass": true, "headline": false},
+    {"name": "Head-on bounce of equal circles: speed apart over approach speed", "measured": 0.50000002980232239, "reference": 0.5, "error": 5.9604644775390625e-08, "tolerance": 0.001, "unit": "", "pass": true, "headline": false},
+    {"name": "Worst overlap in a settled pile of 10,000 circles", "measured": 1.9210541815745386, "reference": 0, "error": 1.9210541815745386, "tolerance": 5, "unit": "mm", "pass": true, "headline": true},
+    {"name": "State hash after 3,600 steps (high 32 bits)", "measured": 349197675, "reference": 349197675, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false},
+    {"name": "State hash after 3,600 steps (low 32 bits)", "measured": 1117773092, "reference": 1117773092, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false}
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "demo": "circles",
+  "build": "parity",
+  "commit": "fd686b8",
+  "checks": [
+    {
+      "name": "State hashes equal, native against WebAssembly (bit for bit)",
+      "measured": 2,
+      "reference": 2,
+      "error": 0,
+      "tolerance": 0,
+      "unit": "hashes",
+      "pass": true,
+      "headline": true
+    },
+    {
+      "name": "Native and WebAssembly runs from the same commit",
+      "measured": 1,
+      "reference": 1,
+      "error": 0,
+      "tolerance": 0,
+      "unit": "",
+      "pass": true,
+      "headline": false
+    },
+    {
+      "name": "State hash after 3,600 steps (high 32 bits): WebAssembly equals native",
+      "measured": 349197675,
+      "reference": 349197675,
+      "error": 0,
+      "tolerance": 0,
+      "unit": "",
+      "pass": true,
+      "headline": false
+    },
+    {
+      "name": "State hash after 3,600 steps (low 32 bits): WebAssembly equals native",
+      "measured": 1117773092,
+      "reference": 1117773092,
+      "error": 0,
+      "tolerance": 0,
+      "unit": "",
+      "pass": true,
+      "headline": false
+    }
+  ]
+}
