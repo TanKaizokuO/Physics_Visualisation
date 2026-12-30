@@ -443,6 +443,21 @@ smoke:
 	@test -f $(DIST)/index.html || { echo "smoke: $(DIST)/index.html is missing; run 'make web' first" >&2; exit 1; }
 	$(NODE) tools/smoke.mjs --dist $(DIST) --out $(SHOT_DIR) $(SMOKE_ARGS)
 
+# Screenshot tests: headless Chrome (SwiftShader) holds each demo of the built
+# site at its first scene, seed 1, steps it a fixed number of times with the
+# Step button and compares the canvas with tests/screenshots/<case>.png within
+# a tolerance (tools/screenshots.mjs). On a failure the actual image and a diff
+# go to $(SCREENSHOT_DIR). screenshots-update rewrites the stored images.
+SCREENSHOT_DIR  ?= build/screenshots
+SCREENSHOT_ARGS ?=
+.PHONY: screenshots screenshots-update replays-update
+screenshots:
+	@test -f $(DIST)/index.html || { echo "screenshots: $(DIST)/index.html is missing; run 'make web' first" >&2; exit 1; }
+	$(NODE) tools/screenshots.mjs --dist $(DIST) --out $(SCREENSHOT_DIR) $(SCREENSHOT_ARGS)
+screenshots-update:
+	@test -f $(DIST)/index.html || { echo "screenshots-update: $(DIST)/index.html is missing; run 'make web' first" >&2; exit 1; }
+	$(NODE) tools/screenshots.mjs --dist $(DIST) --out $(SCREENSHOT_DIR) --update $(SCREENSHOT_ARGS)
+
 # Each native viewer draws SHOT_FRAMES fixed steps of its first scene offscreen
 # and saves $(SHOT_DIR)/native-<build>.png (needs a display: X11 or XWayland).
 shots-native: $(VIEWERS)
@@ -468,6 +483,11 @@ bench-web: $(BENCHES_WEB)
 parity:
 	$(NODE) tools/compare_hashes.mjs --native $(RESULTS_DIR)/circles-native.json \
 	  --wasm $(RESULTS_DIR)/circles-wasm.json --out $(RESULTS_DIR)/circles-parity.json
+
+# Replays every input log in tests/replays/ natively and rewrites its "hash"
+# line (demos/circles/test.c). make test and make test-web then check both builds.
+replays-update: $(NATIVE_DIR)/test-circles
+	$(NATIVE_DIR)/test-circles --record-replays
 
 # ---- Support ----------------------------------------------------------------------
 

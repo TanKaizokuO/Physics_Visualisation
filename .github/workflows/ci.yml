@@ -83,6 +83,8 @@ jobs:
       - name: Build the tests (native)
         run: make -j"$(nproc)" tests-build
 
+      # Includes the circle demo's input replays (tests/replays/): native and
+      # WebAssembly must both reach the hash each log records.
       - name: Run the interface and physics tests (native)
         if: ${{ !cancelled() }}
         run: make test
@@ -112,15 +114,39 @@ jobs:
           source ~/emsdk/emsdk_env.sh
           make -j"$(nproc)" web
 
+      # Each demo of the built site held at its first scene (seed 1, reduced
+      # motion), stepped a fixed number of times with the Step button, and its
+      # canvas compared with tests/screenshots/ within a tolerance, in headless
+      # Chrome with SwiftShader (tools/screenshots.mjs). On a failure the
+      # actual, expected and diff images are uploaded as "screenshot-diffs".
+      - name: Screenshot tests in headless Chrome
+        id: screenshots
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: make screenshots
+
+      - name: Upload the screenshot diffs
+        if: ${{ !cancelled() && steps.screenshots.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-diffs
+          path: build/screenshots/
+          if-no-files-found: warn
+          retention-days: 14
+
       # Every demo of the built site in headless Chrome (preinstalled on the
       # runner), with software WebGL 2 (SwiftShader: tools/smoke.mjs passes
       # --use-angle=swiftshader --enable-unsafe-swiftshader, and --no-sandbox
       # because CI is set): it loads, draws a canvas that is not blank, shows
       # its controls and logs no console error, on a laptop and a phone
-      # viewport, after drags and every tool, action and scene.
+      # viewport, after drags and every tool, action and scene; then the
+      # inside-view chips, live proof charts, hash readout, "See it measured"
+      # links, and the circles bit-for-bit verdict (about a minute), a share
+      # link round trip, the autoplay hand and tilt. All of it twice: physics
+      # in a Web Worker (the default) and on the page's thread (?worker=0).
       - name: Smoke test the site in headless Chrome
         if: ${{ !cancelled() }}
-        timeout-minutes: 30
+        timeout-minutes: 40
         run: make smoke
 
       - name: Upload the smoke-test screenshots
