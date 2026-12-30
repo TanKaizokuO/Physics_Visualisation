@@ -33,6 +33,11 @@ MAKEFLAGS += --no-builtin-rules
 CC        ?= cc
 EMCC      ?= emcc
 NODE      ?= node
+# Use node's full path. GNU make 4.3 (Ubuntu 24.04) runs a plain recipe line
+# without a shell and stops at the first PATH entry holding anything called
+# "node": emsdk_env.sh puts the emsdk folder, which has a node/ folder, first,
+# so a bare "node" fails with "Permission denied". The shell skips folders.
+NODE      := $(or $(shell command -v $(NODE) 2>/dev/null),$(NODE))
 SIZE      ?= size
 # llvm-size reads WebAssembly objects; prefer the one that ships with emsdk.
 WASM_SIZE ?= $(firstword $(wildcard $(EMSDK)/upstream/bin/llvm-size) llvm-size)
