@@ -7,12 +7,15 @@
 //   - the page opens with a share link (#<demo>?seed=1, plus v=<level>) and with
 //     prefers-reduced-motion emulated, so it loads the first scene and holds it at step 0
 //     with the Play button showing (WEB-8): nothing runs on the wall clock;
-//   - the Step button is clicked FRAMES times (each click is one 1/60 s advance) while the
-//     page's clock is frozen (DevTools virtual time, paused): the page gives each advance a
-//     10 ms wall-time budget and drops the rest (loop.js), so on a slow machine a heavy
-//     demo would lose steps; with performance.now() standing still it never does. That
-//     works while the module runs on the page's thread, which ?worker=0 asks for (B3's
-//     worker mode); virtual time does not reach a Worker's clock;
+//   - the Step button is clicked FRAMES times; each click is one 1/60 s advance with no
+//     wall-time budget (loop.js step(): a step the visitor asked for is never dropped), so
+//     the result does not depend on how fast the machine is. The module runs on the page's
+//     thread (?worker=0), so each click has advanced the demo before the next one.
+//     No DevTools virtual time (this harness used it until 30 December 2026): with Chrome
+//     for Testing 161, every tab after the first then ran on fast-forwarded time, so its
+//     load timeout ran out in a second or two of real time while module requests the
+//     server had answered within 25 ms still showed as "sent" (most cases failed with "not
+//     held and ready", the whole run took a third of its timeouts); without it, 14 of 14;
 //   - it waits for html[data-physics="page"] (set once the stage has its final shape), and
 //     the window is 1440 x 500, so the stage is as tall as its cap for every demo; it also
 //     waits until the canvas size has settled before it steps;
@@ -73,7 +76,9 @@ const { values: opt } = parseArgs({
         'extra-steps': { type: 'string', default: '0' },
         pixel: { type: 'string', default: '24' },
         share: { type: 'string', default: '0.2' },
-        timeout: { type: 'string', default: '30000' },
+        // Generous: a loaded CI runner (2 to 4 cores, SwiftShader) is slow, and a page that is
+        // ready ends the wait at once.
+        timeout: { type: 'string', default: '60000' },
         repeat: { type: 'string', default: '1' },
         'no-sandbox': { type: 'boolean', default: !!process.env.CI },
         // The GPU instead of SwiftShader: only to see how far a hardware picture is from the
@@ -240,21 +245,18 @@ async function capture(cdp, baseUrl, tc) {
                 last = now;
                 return same >= 3 ? now : '';
             };
-        })()`, 5000);
+        })()`, 15000);
         if (!settled) throw new Error('the canvas size did not settle');
 
         page.step = 'step';
-        // The clock stands still while the clicks run (virtual time paused), so no advance
-        // ever reaches the page's budget; then time runs again, as fast as the page lets it,
-        // so the requested draws happen.
-        await page.send('Emulation.setVirtualTimePolicy', { policy: 'pause' });
+        // Each click advances one fixed step with no time budget (loop.js step()), so a
+        // slow machine takes longer but never loses a step.
         const t0 = Date.now();
         await page.evaluate(`(() => {
             const b = document.getElementById('btn-step');
             for (let i = 0; i < ${tc.frames}; i++) b.click();
         })()`);
         info.clickMs = Date.now() - t0;
-        await page.send('Emulation.setVirtualTimePolicy', { policy: 'advance' });
 
         page.step = 'capture';
         const c = await page.evaluate(HIDE);

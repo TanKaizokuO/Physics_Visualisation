@@ -269,7 +269,11 @@ const tilt = new Tilt(onTilt, (why) => {
     notice(why);
 });
 
-/** @type {{param: import('./runtime.js').ParamInfo, before: number, synced: number} | null} */
+/**
+ * While tilt steers: the parameter, its value before, when the slider last
+ * followed, and the timer that moves it to the latest value.
+ * @type {{param: import('./runtime.js').ParamInfo, before: number, synced: number, timer: number} | null}
+ */
 let tiltState = null;
 
 const markCard = buildPicker($('cards'), DEMOS);
@@ -306,7 +310,7 @@ async function open(entry, opts = {}) {
     els.canvas.setAttribute('aria-label', `Live simulation: ${entry.title}`);
     // If the manifest knows the world's shape, take it now, so the stage does
     // not change height when the module arrives.
-    if (typeof (/** @type {any} */ (entry)).aspect === 'number') setAspect((/** @type {any} */ (entry)).aspect);
+    if (typeof entry.aspect === 'number') setAspect(entry.aspect);
     setHint('');
     hideFallback();
     renderAbout(aboutEls, entry, null);
@@ -881,18 +885,38 @@ function onTilt(angle) {
     const v = Math.min(p.max, Math.max(p.min, angle));
     demo.setParam(p.id, v);
     bitcheck.touched();
-    const now = performance.now();
-    if (now - tiltState.synced > 150) {
-        tiltState.synced = now;
-        controls.sync();
-    }
+    syncTiltSlider();
     if (!loop.running) loop.requestDraw();
+}
+
+/**
+ * The slider follows the tilt at most every 150 ms (writing the DOM at every
+ * reading is wasted work), and always ends on the latest value: a sensor that
+ * stops changing sends nothing more, so a value held back here would stay
+ * wrong on screen.
+ */
+function syncTiltSlider() {
+    const ts = tiltState;
+    if (!ts || ts.timer) return;
+    const wait = ts.synced + 150 - performance.now();
+    if (wait <= 0) {
+        ts.synced = performance.now();
+        controls.sync();
+        return;
+    }
+    ts.timer = window.setTimeout(() => {
+        ts.timer = 0;
+        if (tiltState !== ts) return;
+        ts.synced = performance.now();
+        controls.sync();
+    }, wait);
 }
 
 /** @param {boolean} restore  put the parameter back as it was before tilting */
 function stopTilt(restore) {
     if (!tiltState) return;
     tilt.disable();
+    clearTimeout(tiltState.timer);
     const demo = state.demo;
     if (restore && demo && Number.isFinite(tiltState.before)) {
         demo.setParam(tiltState.param.id, tiltState.before);
@@ -923,7 +947,7 @@ els.tilt.addEventListener('click', async () => {
             : 'This device cannot report its tilt.');
         return;
     }
-    tiltState = { param, before: demo.getParam(param.id), synced: 0 };
+    tiltState = { param, before: demo.getParam(param.id), synced: 0, timer: 0 };
     autoplay.stop();
     updateExtras();
 });

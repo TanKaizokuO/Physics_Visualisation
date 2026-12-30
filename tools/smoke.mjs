@@ -23,7 +23,8 @@
 //     ?worker=0, in a Worker otherwise;
 // Then a few checks of their own (--extras, all by default):
 //   bitcheck  circles on the laptop, untouched, reaches "Same result as the
-//             native engine, bit for bit" (3,600 steps: about a minute);
+//             native engine, bit for bit" (3,600 steps: a minute at full speed,
+//             several on SwiftShader; it waits as long as the steps keep coming);
 //   share     a share link round trip: settings changed through the controls,
 //             "Share link", the link opened in a new tab gives the same settings;
 //   ghost     the autoplay hand (#ghost) gets .is-on within 10 s, goes away when
@@ -62,7 +63,9 @@ const { values: opt } = parseArgs({
         only: { type: 'string' },
         viewports: { type: 'string', default: 'laptop,phone' },
         run: { type: 'string', default: '2000' },
-        timeout: { type: 'string', default: '30000' },
+        // Generous: a loaded CI runner (2 to 4 cores, SwiftShader) is slow, and a page that is
+        // ready ends the wait at once.
+        timeout: { type: 'string', default: '60000' },
         gpu: { type: 'boolean', default: false },
         'no-sandbox': { type: 'boolean', default: !!process.env.CI },
         'no-explore': { type: 'boolean', default: false },
@@ -108,8 +111,30 @@ function withMode(baseUrl) {
     return u.href;
 }
 
-/** The bit-for-bit check runs 3,600 steps; SwiftShader may draw at a third of real time. */
-const BITCHECK_TIMEOUT = 240000;
+/**
+ * The bit-for-bit check runs 3,600 steps. At 2 frames a second (SwiftShader on a loaded
+ * machine) the page simulates 1/15 s a second (the 1/30 s cap per frame), so the run can
+ * take 15 minutes; it is judged by the page at the exact step whatever the speed. The
+ * check waits while the step count keeps rising and gives up when it stalls.
+ */
+const BITCHECK_STALL_MS = 60000;
+const BITCHECK_LIMIT_MS = 30 * 60000;
+
+/**
+ * How long a demo at a level the page picked must run without loading again before it
+ * counts as settled. main.js drops one level after two slow one-second speed windows in
+ * a row, skipping the first window (WAT-3): about 3 s after the first frame, up to twice
+ * that at 1 or 2 frames a second, as a window ends on the first frame after its second.
+ */
+const QUIET_MS = 10000;
+
+/**
+ * A "See it measured" link loads its scene and scrolls the stage into view, smoothly
+ * unless reduced motion is asked for (main.js). The scroll moves only when a frame is
+ * drawn: with cloth on SwiftShader at about one frame a second it began after 5 s and
+ * ended, stage at the top, after 5.8 s (30 December 2026).
+ */
+const MEASURE_MS = 20000;
 
 /* ---- Images ------------------------------------------------------------------ */
 
@@ -370,14 +395,60 @@ async function proofFailures(page, info, where) {
     let checked = 0;
     for (const b of boxes) {
         if (b.w < 20 || b.h < 20) continue;
-        const img = decodePng(await page.screenshot({ x: Math.round(b.x), y: Math.round(b.y), width: Math.floor(b.w), height: Math.floor(b.h) }));
-        const ink = inkPixels(img);
+        // A chart redraws a few times a second at best; at a frame or two a second its
+        // first points may take a few seconds to arrive.
+        let ink = 0;
+        for (let k = 0; k < 6; k++) {
+            if (k) await delay(1000);
+            const img = decodePng(await page.screenshot({ x: Math.round(b.x), y: Math.round(b.y), width: Math.floor(b.w), height: Math.floor(b.h) }));
+            ink = inkPixels(img);
+            if (ink >= 30) break;
+        }
         checked++;
         if (ink < 30) out.push(`${where}: chart "${b.title}" has no ink (${ink} pixels in a series colour)`);
     }
     await page.evaluate(`window.scrollTo(0, 0)`);
     await delay(300);
     return { failures: out, charts: checked };
+}
+
+/** The quality buttons: whether the page picked the level ("auto"), and which is pressed (0: lowest). */
+const LEVEL = `(() => {
+    const all = [...document.querySelectorAll('#ctl-quality button')];
+    const i = all.findIndex((b) => b.getAttribute('aria-pressed') === 'true');
+    return { auto: document.querySelector('#ctl-quality .tag') !== null, index: i, label: i >= 0 ? all[i].textContent.trim() : '' };
+})()`;
+
+/**
+ * Wait until the demo has loaded and will not load again on its own. At a level the page
+ * picked (the "auto" tag) a demo that cannot keep real time drops one level and loads
+ * again, poster, "Loading…" and all (main.js onSpeedWindow, WAT-3), seconds after it
+ * first drew. Settled: ready, and the level is not automatic, or is the lowest, or the
+ * page ran QUIET_MS without dropping it. Returns '' or why it did not settle; each drop
+ * is noted in result.checked, and must land on a lower level that runs again.
+ * @param {Page} page
+ * @param {any} result
+ */
+async function settle(page, result) {
+    for (let drops = 0; drops < 4; drops++) {
+        const lv = await page.evaluate(LEVEL);
+        if (!lv.auto || lv.index <= 0) return '';
+        // A drop shows as a page that is not ready, or as another level pressed.
+        const dropped = await page.waitFor(`() => {
+            const lv = ${LEVEL};
+            return (${READY})() !== 'ready' || lv.index !== ${lv.index} ? 'drop' : '';
+        }`, QUIET_MS);
+        if (!dropped) return '';
+        if ((await page.waitFor(READY, LOAD_TIMEOUT)) !== 'ready') {
+            return `not ready ${LOAD_TIMEOUT} ms after the automatic quality drop from ${lv.label}`;
+        }
+        const now = await page.evaluate(LEVEL);
+        const said = await page.evaluate(`document.getElementById('notice').textContent`);
+        result.checked.push(`automatic quality drop: ${lv.label} -> ${now.label}, notice "${said}"`);
+        if (!(now.index >= 0 && now.index < lv.index)) return `after the automatic quality drop from ${lv.label} the level is "${now.label}"`;
+        if (!now.auto) return 'after the automatic quality drop the level is no longer marked "auto"';
+    }
+    return 'the demo dropped its quality level again and again';
 }
 
 /* ---- One case ------------------------------------------------------------------- */
@@ -454,25 +525,13 @@ async function runCase(cdp, baseUrl, tc, vp) {
         }
 
         await delay(RUN_MS);
-        // A demo that cannot keep real time drops to a lower quality level and
-        // loads again (WAT-3), a few seconds in. Wait until the page has been
-        // ready for a while without reloading.
-        for (let k = 0; k < 3; k++) {
-            if (await page.evaluate(`(${READY})()`) === 'ready') {
-                if (!tc.quality && k === 0 && (await page.evaluate(`document.querySelector('#ctl-quality .tag') !== null`))) {
-                    // The level was chosen automatically and may still drop: give it time.
-                    await delay(3500);
-                    if (await page.evaluate(`(${READY})()`) === 'ready') break;
-                } else {
-                    break;
-                }
-            }
-            result.problems.push({ step: 'run', kind: 'warning', text: 'the page loaded the demo again (automatic quality drop)' });
-            if ((await page.waitFor(READY, LOAD_TIMEOUT)) !== 'ready') {
-                result.failures.push('not ready after reloading');
-                break;
-            }
-            await delay(RUN_MS);
+        // A demo that cannot keep real time drops to a lower quality level and loads
+        // again (WAT-3): check the page after that, not in the middle of it.
+        const unsettled = await settle(page, result);
+        if (unsettled) {
+            result.failures.push(unsettled);
+            await save('', await page.screenshot());
+            return result;
         }
         // Animation frames per second over one second: SwiftShader is slow, so this
         // explains a low speed readout.
@@ -581,15 +640,31 @@ async function runCase(cdp, baseUrl, tc, vp) {
                     continue;
                 }
                 await page.mouseClick(at.x, at.y);
-                await delay(900);
-                const got = await page.evaluate(`(() => {
+                // The link loads the scene and scrolls the stage into view, smoothly
+                // (seconds at a frame or two a second): judge where the scroll ends, once
+                // the page has not scrolled for a second.
+                const where = `(() => {
                     const sel = document.getElementById('ctl-scene-select');
                     const opt = sel && sel.selectedOptions[0];
                     const r = document.getElementById('stage').getBoundingClientRect();
-                    return { scene: opt ? opt.textContent.trim() : '', stageTop: r.top, stageBottom: r.bottom };
-                })()`);
+                    return { scene: opt ? opt.textContent.trim() : '', stageTop: Math.round(r.top), stageBottom: Math.round(r.bottom), scrollY: Math.round(scrollY) };
+                })()`;
+                const settled = await page.waitFor(`(() => {
+                    let lastY = NaN, since = 0;
+                    return () => {
+                        const now = performance.now();
+                        if (scrollY !== lastY) { lastY = scrollY; since = now; }
+                        const w = ${where};
+                        const onScreen = w.stageBottom > 0 && w.stageTop < innerHeight;
+                        return w.scene === ${JSON.stringify(links[i])} && onScreen && now - since >= 1000 ? w : '';
+                    };
+                })()`, MEASURE_MS);
+                const got = settled || await page.evaluate(where);
                 if (got.scene !== links[i]) result.failures.push(`"See it measured: ${links[i]}" opened scene "${got.scene}"`);
-                if (got.stageBottom < 0 || got.stageTop > snap.innerHeight) result.failures.push(`"See it measured: ${links[i]}" left the stage off screen`);
+                if (got.stageBottom <= 0 || got.stageTop >= snap.innerHeight) {
+                    result.failures.push(`"See it measured: ${links[i]}" left the stage off screen after ${MEASURE_MS / 1000} s ` +
+                        `(stage ${got.stageTop} to ${got.stageBottom} px, window ${snap.innerHeight} px, scrolled ${got.scrollY} px)`);
+                }
                 await delay(1500);
                 const p2 = await proofFailures(page, info, `scene "${links[i]}"`);
                 result.failures.push(...p2.failures);
@@ -650,18 +725,31 @@ function bitcheckCase(cdp, baseUrl) {
         url.hash = 'circles';
         await navigate(page, url.href);
         if (await page.waitFor(READY, LOAD_TIMEOUT) !== 'ready') throw new Error('circles did not load');
-        // Untouched: no mouse over the stage, nothing clicked. The page counts the steps.
-        const verdict = await page.waitFor(`() => {
-            const el = document.getElementById('bitcheck');
-            const s = el.dataset.state || '';
-            if (s === 'match' || s === 'mismatch' || s === 'missed' || s === 'idle') return s + ': ' + el.textContent.replace(/\\s+/g, ' ').trim();
-            return '';
-        }`, BITCHECK_TIMEOUT);
-        if (!verdict) {
-            const now = await page.evaluate(`document.getElementById('bitcheck').textContent.replace(/\\s+/g, ' ').trim()`);
-            throw new Error(`no verdict after ${BITCHECK_TIMEOUT / 1000} s (shows "${now}")`);
+        // Untouched: no mouse over the stage, nothing clicked. The page counts the steps
+        // ("Step 1,234 of 3,600") and compares the hashes itself at the exact step.
+        const t0 = Date.now();
+        let verdict = '', best = -1, bestAt = t0, shows = '';
+        for (;;) {
+            const now = await page.evaluate(`(() => {
+                const el = document.getElementById('bitcheck');
+                const num = el.querySelector('.bitcheck-text .num');
+                return { state: el.dataset.state || '', text: el.textContent.replace(/\\s+/g, ' ').trim(),
+                    steps: el.dataset.state === 'counting' && num ? Number(num.textContent.replace(/[^0-9]/g, '')) : -1 };
+            })()`);
+            shows = now.text;
+            if (/^(match|mismatch|missed|idle)$/.test(now.state)) {
+                verdict = `${now.state}: ${now.text}`;
+                break;
+            }
+            if (now.steps > best) {
+                best = now.steps;
+                bestAt = Date.now();
+            }
+            if (Date.now() - bestAt > BITCHECK_STALL_MS) throw new Error(`no new step for ${BITCHECK_STALL_MS / 1000} s (shows "${shows}")`);
+            if (Date.now() - t0 > BITCHECK_LIMIT_MS) throw new Error(`no verdict after ${BITCHECK_LIMIT_MS / 60000} min (shows "${shows}")`);
+            await delay(2000);
         }
-        result.checked.push(verdict);
+        result.checked.push(`${verdict} (after ${Math.round((Date.now() - t0) / 1000)} s)`);
         if (!/^match: .*Same result as the native engine, bit for bit/.test(verdict)) result.failures.push(`verdict "${verdict}"`);
     });
 }
@@ -818,20 +906,26 @@ function tiltCase(cdp, baseUrl) {
         const start = await value();
         const at = await centreOf(page, '#btn-tilt');
         await page.touchTap(at.x, at.y);
-        const pressed = await page.waitFor(`() => document.getElementById('btn-tilt').getAttribute('aria-pressed') === 'true'`, 3000);
+        const pressed = await page.waitFor(`() => document.getElementById('btn-tilt').getAttribute('aria-pressed') === 'true'`, 10000);
         if (!pressed) {
             const n = await page.evaluate(`document.getElementById('notice').textContent`);
             throw new Error(`tilt did not turn on (notice "${n}")`);
         }
-        const near = (want) => page.waitFor(`() => Math.abs(Number(document.getElementById(${JSON.stringify(slider)}).value) - ${want}) <= 1.5`, 3000);
+        // The page eases the angle towards each reading over about half a second of real
+        // time, and the slider follows within 150 ms; Chrome's override sends one event per
+        // change, so the angle must get all the way to the last reading on its own. The
+        // slider's step is 1 degree: it shows the angle rounded to a whole degree.
+        const near = (want) => page.waitFor(`() => Math.abs(Number(document.getElementById(${JSON.stringify(slider)}).value) - ${want}) <= 0.6`, 10000);
         const a1 = expect(60, 30);
         if (!await near(a1)) result.failures.push(`tilt beta 60, gamma 30: slider at ${await value()}, want ${a1.toFixed(1)}`);
+        const v1 = await value();
+        // At once: a second reading right after the first must still be followed to the end.
         await orient(0, 70, -40);
         const a2 = expect(70, -40);
         if (!await near(a2)) result.failures.push(`tilt beta 70, gamma -40: slider at ${await value()}, want ${a2.toFixed(1)}`);
-        result.checked.push(`${how}: slider ${start} -> ${a1.toFixed(1)} -> ${(await value()).toFixed(1)} (want ${a2.toFixed(1)})`);
+        result.checked.push(`${how}: slider ${start} -> ${v1} (want ${a1.toFixed(1)}) -> ${await value()} (want ${a2.toFixed(1)})`);
         await page.touchTap(at.x, at.y);
-        const off = await page.waitFor(`() => document.getElementById('btn-tilt').getAttribute('aria-pressed') === 'false'`, 3000);
+        const off = await page.waitFor(`() => document.getElementById('btn-tilt').getAttribute('aria-pressed') === 'false'`, 10000);
         if (!off) result.failures.push('tilt did not turn off');
         else if (await value() !== start) result.failures.push(`turning tilt off left the slider at ${await value()}, not ${start}`);
         await page.send('DeviceOrientation.clearDeviceOrientationOverride').catch(() => {});
