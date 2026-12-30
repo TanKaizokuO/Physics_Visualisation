@@ -112,7 +112,7 @@ Plane waves pass two slits and interfere; tap to make a drop.
 <td width="50%" valign="top">
 <img src="docs/screenshots/cloth.webp" alt="A green thread sheet torn open in the middle after a hard pull">
 <br><b>Tearing cloth</b><br>
-Yank the sheet and its threads break where the strain is highest.
+Yank the sheet: a thread breaks once the force it carries passes its strength.
 </td>
 </tr>
 <tr>
@@ -310,14 +310,15 @@ run) is used where the page is cross-origin isolated (see [`demos/water`](demos/
 
 ## How it works
 
-```
- engines/fluid, engines/circles     physics only; no drawing, no browser code
-              |
- demos/<name>/demo.c                adapter: scenes, tools, layers, charts (or the whole solver)
-              |
- shared/demo.h                      the interface
-        /              \
- native/viewer.c        web/js/      raylib window, or the page (WebGL2) with the module in a Web Worker
+```text
+engines/fluid, engines/circles   physics only, no drawing or browser
+             |
+demos/<name>/demo.c              adapter: scenes, tools, layers, charts
+             |                   (or the whole solver)
+shared/demo.h                    the interface
+       /            \
+native/viewer.c    web/js/       a raylib window, or the WebGL2 page
+                                 with the module in a Web Worker
 ```
 
 - Each demo is its own WebAssembly file, loaded only when opened, with fixed memory and no allocation after
