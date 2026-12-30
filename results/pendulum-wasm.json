@@ -1,7 +1,7 @@
 {
   "demo": "pendulum",
   "build": "wasm",
-  "commit": "9767ff1",
+  "commit": "38fad6f",
   "checks": [
     {"name": "Energy drift, double pendulum from 120 deg, 60 s, no damping (of fixed scale)", "measured": 6.3859920937934964e-07, "reference": 0, "error": 6.3859920937934964e-07, "tolerance": 0.01, "unit": "%", "pass": true, "headline": true},
     {"name": "Exact period ratio 2K(sin 45 deg)/pi from the AGM, against 1.18034", "measured": 1.180340599016096, "reference": 1.1803399999999999, "error": 5.9901609605894635e-07, "tolerance": 5.0000000000000004e-06, "unit": "absolute", "pass": true, "headline": false},

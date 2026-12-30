@@ -89,8 +89,12 @@ the development laptop (engine handoff, 30 December 2026). The cost grows about 
 circles, so 3,000 circles cost about 0.6 ms natively. WebAssembly is assumed to be 1.5 to 2.5 times
 slower than native on a laptop, and a phone 4 to 6 times slower than the laptop natively. On those
 assumptions the Big pile takes about 3 to 5 ms per frame on a laptop and every small-world scene stays
-under 1 ms on a phone. The Physics metric shows the real figure. Measure with `make bench` and
-`make bench-web` before claiming CIR-6.
+under 1 ms on a phone. The Physics metric shows the real figure.
+
+**Measured since on the laptop** (`make bench` and `make bench-web`, 30 December 2026, large world,
+default settings; run under heavy load, so upper bounds): the median frame took 1.39 ms natively and
+1.60 ms in WebAssembly (Node) for Funnel and pegs, and 5.37 and 5.66 ms for Big pile. Every scene stayed
+under CIR-6's 8 ms in both builds. Phones and the small world have not been measured.
 
 Big pile is marked `"laptop_only": true` in `demo_info`; the page may hide it on phones.
 
@@ -174,13 +178,22 @@ values live only in those files.
 | Momentum through collisions of 800 circles, gravity off | No change | 0.1% of the starting momentum | SPEC's tolerance for momentum (10.5). Contacts push in equal and opposite pairs, and overlap moves positions, not speeds |
 | Free fall for 1 s: height, and speed | Semi-implicit Euler, the engine's integrator: v = k g h, y = y0 + g h² k (k + 1) / 2 after k substeps of h | 1 mm, 1 mm/s | Above the worst rounding over 240 float substeps (0.6 mm, 0.12 mm/s), and 20 times smaller than the 20 mm gap to the exact parabola, so a change of integrator would fail |
 | Head-on bounce of equal circles | Speed apart / approach speed = restitution, 0.5 | 0.1% | Float rounding is far below; the engine's bounce pass sets exactly this |
-| Same seed and scene repeat bit for bit | 0 differing runs | 0 | All five scenes for 600 steps, plus one run that uses every tool, setting and action, each twice |
+| Same seed and scene repeat bit for bit | 0 differing runs | 0 | All six scenes for 600 steps, plus one run that uses every tool, setting and action, each twice |
 | A different seed builds a different scene | Different hashes | | Proves the seed reaches the scenes |
 | Frame holds exactly the live circles after erasing | Layer count = live circles | 0 | IF-3, after erasing has left holes in the engine's slots |
 | State hash after 3,600 steps (high 32 bits), (low 32 bits) | The same run again | 0 | SPEC 12.3, below |
 | Hash metrics through the interface equal the recorded state hash | The hash above | 0 | What the page's badge compares (Live proof, above) |
 | Momentum test scene, through the interface: momentum change after 150 steps | No change | 0.1% | The momentum check's setup and limit, run as the page runs it |
 | Live charts and the inside view are filled and finite | 0 problems | 0 | Every chart point finite, the expected charts present, contact lines only when the toggle is on |
+| Replays of recorded input (`tests/replays/*.replay`) | The hash recorded in each log | 0 | Below |
+
+**Replays.** Three input logs, played back through the interface one engine step per `demo_advance`:
+the hand throwing two circles in the first scene (`circles-drag`); the small world, a switch to Belts and
+motors, then spraying, Drop circles and Explode (`circles-scene-spawn`, seed 7); and gravity, bounce and
+friction changes (`circles-gravity`). After the last step `pe_hash()` must equal
+the hash written in the log. The native and the WebAssembly tests compare with the same recorded hash,
+so both passing means they agree bit for bit on input as well. `make replays-update` replays every log
+natively and rewrites its hash line; the format is described in `test.c` ("replays of recorded input").
 
 **The headline.** The worst overlap is measured from positions alone (every pair of circles and every
 circle against the box), so it also counts pairs the solver might have missed. The pile is the engine's
@@ -198,7 +211,7 @@ Claim "bit for bit the same as native" on the page only if that comparison passe
 
 ## Known limits
 
-- The counts above are estimates until measured.
+- The scene sizes were chosen from estimates; only the laptop figures are measured (above), under load.
 - Very deep piles settle slowly; a 2 m circle landing hard on small ones overlaps them for a moment; many
   circles striking one light circle in the same step can gain energy (from the engine handoff).
 - Pressure is computed from the last step's contacts. A sleeping circle keeps its last value, and the

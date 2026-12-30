@@ -1,7 +1,7 @@
 {
   "demo": "circles",
   "build": "wasm",
-  "commit": "9767ff1",
+  "commit": "38fad6f",
   "checks": [
     {"name": "Frame holds exactly the live circles after erasing", "measured": 52, "reference": 52, "error": 0, "tolerance": 0, "unit": "circles", "pass": true, "headline": false},
     {"name": "Same seed and scene repeat bit for bit (6 runs, each twice)", "measured": 0, "reference": 0, "error": 0, "tolerance": 0, "unit": "runs", "pass": true, "headline": false},
@@ -15,6 +15,12 @@
     {"name": "State hash after 3,600 steps (low 32 bits)", "measured": 1117773092, "reference": 1117773092, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false},
     {"name": "Hash metrics through the interface equal the recorded state hash", "measured": 1, "reference": 1, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false},
     {"name": "Momentum test scene, through the interface: momentum change after 150 steps", "measured": 1.58433413162129e-05, "reference": 0, "error": 1.58433413162129e-05, "tolerance": 0.10000000000000001, "unit": "%", "pass": true, "headline": false},
-    {"name": "Live charts and the inside view are filled and finite", "measured": 0, "reference": 0, "error": 0, "tolerance": 0, "unit": "problems", "pass": true, "headline": false}
+    {"name": "Live charts and the inside view are filled and finite", "measured": 0, "reference": 0, "error": 0, "tolerance": 0, "unit": "problems", "pass": true, "headline": false},
+    {"name": "State hash after replay circles-drag (600 steps, high 32 bits)", "measured": 761666495, "reference": 761666495, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false},
+    {"name": "State hash after replay circles-drag (600 steps, low 32 bits)", "measured": 3331108955, "reference": 3331108955, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false},
+    {"name": "State hash after replay circles-scene-spawn (600 steps, high 32 bits)", "measured": 3397427563, "reference": 3397427563, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false},
+    {"name": "State hash after replay circles-scene-spawn (600 steps, low 32 bits)", "measured": 502439206, "reference": 502439206, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false},
+    {"name": "State hash after replay circles-gravity (900 steps, high 32 bits)", "measured": 838835335, "reference": 838835335, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false},
+    {"name": "State hash after replay circles-gravity (900 steps, low 32 bits)", "measured": 3967867004, "reference": 3967867004, "error": 0, "tolerance": 0, "unit": "", "pass": true, "headline": false}
   ]
 }

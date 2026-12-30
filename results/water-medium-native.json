@@ -1,7 +1,7 @@
 {
   "demo": "water-medium",
   "build": "native",
-  "commit": "9767ff1",
+  "commit": "38fad6f",
   "checks": [
     {"name": "Frame packs each fluid particle once (Dots look)", "measured": 1058, "reference": 1058, "error": 0, "tolerance": 0, "unit": "particles", "pass": true, "headline": false},
     {"name": "Dam front vs Martin & Moyce (1952): mean error, time aligned at Z = 1.44", "measured": 2.9815947527900417, "reference": 0, "error": 2.9815947527900417, "tolerance": 10, "unit": "%", "pass": true, "headline": true},

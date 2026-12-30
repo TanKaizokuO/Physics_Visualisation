@@ -1,7 +1,7 @@
 {
   "demo": "ripple",
   "build": "wasm",
-  "commit": "9767ff1",
+  "commit": "38fad6f",
   "checks": [
     {"name": "Bright band 1, upper side, cells from the axis (L = 256, d = 64)", "measured": 50.858850535574561, "reference": 51.353654266004796, "error": 0.0096352194892932071, "tolerance": 0.050000000000000003, "unit": "relative", "pass": true, "headline": false},
     {"name": "Bright band 1, lower side, cells from the axis (L = 256, d = 64)", "measured": 51.846832368005806, "reference": 51.353654266004796, "error": 0.0096035639342512327, "tolerance": 0.050000000000000003, "unit": "relative", "pass": true, "headline": false},

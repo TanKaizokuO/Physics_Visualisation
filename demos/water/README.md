@@ -9,7 +9,7 @@ is the SPH engine in `engines/fluid`, unchanged; this folder adapts it to the de
 | `demo.c` | The nine interface functions: scenes, tools, parameters, the frame |
 | `water.h` | Ids shared by `demo.c` and `test.c`, and two engine hooks for the test |
 | `test.c` | The physics checks (WAT-9), written to `results/` |
-| `demo.mk` | Build settings: engine `fluid`, variants `low`, `medium`, `high` |
+| `demo.mk` | Build settings: engine `fluid`, variants `low`, `medium`, `high`, `high-mt` |
 
 ## Method
 
@@ -49,6 +49,16 @@ One WebAssembly file per level (WAT-1): spacing is fixed at compile time by `-DF
 | Low | `water-low` | 0.08 m | 32 | 1/1920 s | 1,500 particles | 2,048 | 1.2 MB |
 | Medium | `water-medium` | 0.0533 m (8/150) | 48 | 1/2880 s | 3,375 particles | 4,608 | 2.3 MB |
 | High | `water-high` | 0.04 m | 64 | 1/3840 s | 6,000 particles | 8,192 | 3.8 MB |
+| High, threaded | `water-high-mt` | 0.04 m | 64 | 1/3840 s | 6,000 particles | 8,192 | 3.8 MB |
+
+**Threaded High** (`water-high-mt`, plan v2 B4) is High with the engine's thread pool on four threads:
+the caller and three pthreads, which Emscripten starts as Web Workers together with the module
+(`-pthread -sPTHREAD_POOL_SIZE=3`, memory shared and still fixed in size). Threads need
+SharedArrayBuffer, so the site sends the cross-origin isolation headers (COOP and COEP, in
+`web/_headers`), and the page loads this variant only when `crossOriginIsolated` is true and the
+browser reports at least 4 cores; otherwise High is `water-high`. The engine's results do not depend
+on the thread count, so the same checks and tolerances apply: every value in
+`results/water-high-mt-<build>.json` equals the one in `water-high-<build>.json`.
 
 Every level keeps the time step in proportion to the spacing, so the stability margin is the same.
 Scenes are described in metres and keep their size; each is rounded to whole particles. The page
@@ -235,8 +245,8 @@ through `water_load_engine_scene`; density is read from `water_fluid()`.
 
 Coarser water scores differently (SPEC 8.7). The tolerances are the engine's
 (`engines/fluid/tests/test_fluid.c`) at every level unless the table says otherwise, and none was
-chosen to make a level pass. **All 18 checks pass at every level, natively and in WebAssembly**
-(first run 30 December 2026); the measured values are below and, in full, in
+chosen to make a level pass. **All 20 checks pass at every level, natively and in WebAssembly**
+(first run 30 December 2026; threaded High gives High's values exactly); the measured values are below and, in full, in
 `results/water-<level>-<native|wasm>.json`.
 
 | Check | Low | Medium | High | Why |
@@ -264,5 +274,5 @@ Splashes are chaotic and the two builds round differently, so values after the f
 | Still: surface | 1.201 m | 1.230 (1.231) m | 1.201 m |
 | Dam break: peak compression | 9.6% | 11.0% (7.6%) | 10.0% (12.2%) |
 | Dam break: mean compression, highest | 0.23% | 0.24% | 0.24% |
-| Dam break: settled volume | +3.9% | +2.4% | +1.5% (+1.6%) |
+| Dam break: settled volume | +3.9% | +2.4% (+2.3%) | +1.5% (+1.6%) |
 | Sleep: the drop comes to rest after | 35 s | 45 (46) s | 44 (50) s |

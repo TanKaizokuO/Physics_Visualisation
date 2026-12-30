@@ -1,7 +1,7 @@
 {
   "demo": "gravity",
   "build": "wasm",
-  "commit": "3e2b7d7",
+  "commit": "38fad6f",
   "checks": [
     {"name": "Energy error, Plummer sphere, 6144 stars, theta 0.7, 42 dynamical times", "measured": 0.0050014973183641403, "reference": 0, "error": 0.0050014973183641403, "tolerance": 0.10000000000000001, "unit": "%", "pass": true, "headline": true},
     {"name": "Momentum change, galaxies of 512 stars, theta 0, 600 steps (of sum m|v|)", "measured": 9.7579540979729947e-16, "reference": 0, "error": 9.7579540979729947e-16, "tolerance": 9.9999999999999995e-07, "unit": "relative", "pass": true, "headline": false},

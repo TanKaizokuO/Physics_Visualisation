@@ -1,12 +1,12 @@
 {
   "demo": "circles",
   "build": "parity",
-  "commit": "9767ff1",
+  "commit": "38fad6f",
   "checks": [
     {
       "name": "State hashes equal, native against WebAssembly (bit for bit)",
-      "measured": 2,
-      "reference": 2,
+      "measured": 8,
+      "reference": 8,
       "error": 0,
       "tolerance": 0,
       "unit": "hashes",
@@ -37,6 +37,66 @@
       "name": "State hash after 3,600 steps (low 32 bits): WebAssembly equals native",
       "measured": 1117773092,
       "reference": 1117773092,
+      "error": 0,
+      "tolerance": 0,
+      "unit": "",
+      "pass": true,
+      "headline": false
+    },
+    {
+      "name": "State hash after replay circles-drag (600 steps, high 32 bits): WebAssembly equals native",
+      "measured": 761666495,
+      "reference": 761666495,
+      "error": 0,
+      "tolerance": 0,
+      "unit": "",
+      "pass": true,
+      "headline": false
+    },
+    {
+      "name": "State hash after replay circles-drag (600 steps, low 32 bits): WebAssembly equals native",
+      "measured": 3331108955,
+      "reference": 3331108955,
+      "error": 0,
+      "tolerance": 0,
+      "unit": "",
+      "pass": true,
+      "headline": false
+    },
+    {
+      "name": "State hash after replay circles-scene-spawn (600 steps, high 32 bits): WebAssembly equals native",
+      "measured": 3397427563,
+      "reference": 3397427563,
+      "error": 0,
+      "tolerance": 0,
+      "unit": "",
+      "pass": true,
+      "headline": false
+    },
+    {
+      "name": "State hash after replay circles-scene-spawn (600 steps, low 32 bits): WebAssembly equals native",
+      "measured": 502439206,
+      "reference": 502439206,
+      "error": 0,
+      "tolerance": 0,
+      "unit": "",
+      "pass": true,
+      "headline": false
+    },
+    {
+      "name": "State hash after replay circles-gravity (900 steps, high 32 bits): WebAssembly equals native",
+      "measured": 838835335,
+      "reference": 838835335,
+      "error": 0,
+      "tolerance": 0,
+      "unit": "",
+      "pass": true,
+      "headline": false
+    },
+    {
+      "name": "State hash after replay circles-gravity (900 steps, low 32 bits): WebAssembly equals native",
+      "measured": 3967867004,
+      "reference": 3967867004,
       "error": 0,
       "tolerance": 0,
       "unit": "",

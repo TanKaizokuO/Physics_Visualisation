@@ -4,7 +4,7 @@ Two C physics engines, plus new demos, running live on one public website.
 
 | | |
 |---|---|
-| Status | Draft 2, 30 December 2026. Code for every phase written on the night of 30 December; nothing has been tested yet. |
+| Status | Draft 2, 30 December 2026. Code for every phase written on the night of 30 December, then run, fixed and extended the same day under `docs/PLAN-v2.md` (interface v2, four more demos, worker, threads, browser tests). Where this spec and the plan differ, the plan and `CLAUDE.md` describe what was built. |
 | Based on | The six-phase plan, and a read of both engines as they stood on 30 December 2026 at 01:41 IST |
 | Readers | The owner, and the agents who will build it |
 | Lives in | `Physics_Engines_Demo/docs/SPEC.md` |
@@ -166,6 +166,7 @@ physics-lab/
     rng.h                 one small seeded random generator
   demos/
     water/  circles/  pendulum/  ripple/  cloth/  optics/  destruction/
+    quantum/  gravity/  boxes/  softbody/      (added by plan v2)
       demo.c              adapter, plus the solver for the new demos
       test.c              physics checks
       README.md           method, equations, test results
@@ -173,6 +174,7 @@ physics-lab/
   web/
     index.html  css/  js/  shaders/  posters/  _headers
   results/                one JSON file per demo, written by the tests
+  tests/                  circles input replays and stored screenshots (plan v2)
   tools/                  build helpers and the browser smoke test
   docs/                   this spec
   Makefile
@@ -746,6 +748,8 @@ Do this last. Build the small version first, then decide whether the full one is
 | Interface test | Every demo: scenes load, parameters work, no allocation, no invalid numbers after random input | Native and WebAssembly, every push |
 | Physics tests | The checks in this spec | Native and WebAssembly, every push |
 | Browser smoke test | Page loads, canvas is not blank, no console errors, each demo opens and closes | Headless browser, every push |
+| Screenshot test (plan v2) | Each demo after a fixed number of steps matches a stored image within a tolerance | Headless browser, every push |
+| Replay test (plan v2) | Recorded circles input gives the recorded state hash, natively and in WebAssembly | Part of the physics tests |
 | Device check | Speed, touch, appearance | By hand, before each release |
 
 ### 12.2 Results file

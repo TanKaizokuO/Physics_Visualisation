@@ -1,7 +1,7 @@
 {
   "demo": "boxes",
   "build": "native",
-  "commit": "7f45f9a",
+  "commit": "38fad6f",
   "checks": [
     {"name": "D1 slope at tan = 0.980 mu: distance slid from 1 s to 5 s (sticks)", "measured": 0, "reference": 0, "error": 0, "tolerance": 0.001, "unit": "m", "pass": true, "headline": false},
     {"name": "D1 slope at tan = 1.020 mu: acceleration vs g (sin - mu cos)", "measured": 0.087390958279000161, "reference": 0.087390958278997594, "error": 2.9378219383396872e-14, "tolerance": 0.050000000000000003, "unit": "m/s^2", "pass": true, "headline": true},

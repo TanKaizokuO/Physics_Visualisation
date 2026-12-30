@@ -4,6 +4,10 @@ dist/
 *.o
 *.d
 
+# What emcc or cc writes when run without -o (a quick compiler test)
+a.out
+a.out.*
+
 # Fetched raylib copies used by the engines' own builds
 engines/fluid/third_party/raylib/
 engines/circles/build*/

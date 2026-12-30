@@ -1,7 +1,7 @@
 {
   "demo": "destruction",
   "build": "native",
-  "commit": "9767ff1",
+  "commit": "38fad6f",
   "checks": [
     {"name": "Bonded towers standing for 60 s: bonds lost", "measured": 0, "reference": 0, "error": 0, "tolerance": 0, "unit": "bonds", "pass": true, "headline": false},
     {"name": "Bonded towers standing for 60 s: fall of the highest circle", "measured": -0.0019292831420898438, "reference": 0, "error": 0.0019292831420898438, "tolerance": 0.02, "unit": "m", "pass": true, "headline": false},

@@ -1,7 +1,7 @@
 {
   "demo": "cloth",
   "build": "native",
-  "commit": "9767ff1",
+  "commit": "38fad6f",
   "checks": [
     {"name": "Hanging chain vs catenary: sag (error = largest gap / span)", "measured": 1.9958984777330109, "reference": 1.9907813185486773, "error": 0.00085285986946814774, "tolerance": 0.01, "unit": "m", "pass": true, "headline": true},
     {"name": "Tension at the top of a hanging chain vs weight below it", "measured": 2.9429998397827148, "reference": 2.9430000601038309, "error": 7.4862763003175818e-08, "tolerance": 0.050000000000000003, "unit": "N", "pass": true, "headline": false},

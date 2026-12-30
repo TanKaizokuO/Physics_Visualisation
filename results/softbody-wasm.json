@@ -1,7 +1,7 @@
 {
   "demo": "softbody",
   "build": "wasm",
-  "commit": "fc3433e",
+  "commit": "38fad6f",
   "checks": [
     {"name": "Slow squeeze: measured P A against nRT, worst of the checkpoints", "measured": 99.814996969041601, "reference": 99.959739685058594, "error": 0.0014480101336100978, "tolerance": 0.02, "unit": "J", "pass": true, "headline": true},
     {"name": "Momentum through a collision of two blobs, gravity off (error = change / start)", "measured": 0.82017336615344139, "reference": 0.82017327697872311, "error": 2.9503841240835579e-07, "tolerance": 0.001, "unit": "kg m/s", "pass": true, "headline": false},

@@ -1,7 +1,8 @@
 # Physics_Engines_Demo
 
-Two C physics engines (SPH water, impulse-solver circles) plus new demos (pendulums, ripple tank,
-cloth, optics, destruction), each running natively and in the browser through one small C interface.
+Two C physics engines (SPH water, impulse-solver circles) and eleven demos (water, circles, pendulums,
+ripple tank, cloth, optics, destruction, quantum slits, gravity, boxes, soft bodies), each running
+natively and in the browser through one small C interface.
 The full specification is `docs/SPEC.md`; requirement IDs such as `WEB-4` refer to it.
 
 Decisions taken on 30 December 2026, which override the spec where they differ: **one repo** (this one;
@@ -14,14 +15,20 @@ Static Assets** for hosting.
 |---|---|---|
 | `engines/fluid/` | 2D weakly compressible SPH (C11, AVX2) | Has its own Makefile, tests and `CLAUDE.md` |
 | `engines/circles/` | Circle physics `pe` (C11) | Has its own CMake, `check.sh` and `CLAUDE.md` |
-| `shared/demo.h` | **The interface.** Nine functions, the frame and layer structs, the info JSON | Change it only together with every demo, `native/viewer.c` and `web/js/abi.js` |
-| `shared/demo_kit.h` | Clock, fixed steps within a budget, pointer tracking, parameter table, layer helpers | |
+| `shared/demo.h` | **The interface** (`DEMO_ABI` 2). Nine functions, the frame with its layers and charts, the info JSON (params, overlays, equations, autoplay) | Change it only together with every demo, `native/viewer.c`, `web/js/abi.js` and `tools/iface_test.c` |
+| `shared/demo_kit.h` | Clock, fixed steps within a budget, pointer tracking, parameter table, layer and chart helpers | |
 | `shared/rng.h` | Seeded PCG32 | Use it for every random number in a demo |
 | `shared/results.h` | How tests record measured results | Tests only |
 | `demos/<name>/` | One demo: `demo.c` (+ more `.c`), `test.c`, `demo.mk`, `README.md` | |
+| `demos/{water,circles,destruction,softbody}` | On an engine: `fluid` for water, `circles` for the others | |
+| `demos/{pendulum,ripple,cloth,optics,quantum,gravity,boxes}` | Own solver in the demo folder (boxes: `rb.c`) | |
 | `native/viewer.c` | raylib viewer that draws any demo's layers | |
 | `web/` | The site: `index.html`, `css/`, `js/`, `posters/`, `_headers` | Plain HTML, CSS and ES modules; no framework, no bundler |
-| `tools/` | Build helpers, interface test, wasm test runner, site builder, server | |
+| `web/js/worker.js`, `remote.js` | The demo's module in a Web Worker, and the page's side of it (`?worker=0` or `1` forces a path) | No physics here either |
+| `web/_headers` | CSP, caching, and COOP/COEP cross-origin isolation (water High's threads need it) | Everything the page loads stays same-origin |
+| `tests/replays/` | Recorded circles input with the expected state hash, checked by `make test` and `make test-web` | Rewrite hashes only with `make replays-update` |
+| `tests/screenshots/` | Stored SwiftShader images for `make screenshots` | Rewrite only with `make screenshots-update`, after checking the change |
+| `tools/` | Build helpers, interface test, wasm test runner, site builder, server, smoke and screenshot tests | |
 | `results/` | One JSON file per demo and build, written by the tests | Never type a measured number by hand |
 | `Makefile` | Every build command | |
 
@@ -37,8 +44,12 @@ contains no physics (ARC-2). Nothing in `engines/` includes anything from `share
 | `make test` | Interface test and physics tests for every demo, natively |
 | `make test-web` | The same tests built with Emscripten and run in Node |
 | `make serve` | Serves `dist/` on localhost with the headers from `web/_headers` |
-| `make bench` | Times each demo natively |
+| `make parity` | Compares the circles state hashes (3,600 steps and the replays) in `results/circles-native.json` and `-wasm.json`. Run it on its own after both tests: it has no prerequisites, so under `make -j` it can read old files |
+| `make bench` | Times each demo natively, one build at a time; JSON in `build/bench/` (`make bench-web`: in Node) |
 | `make smoke` | Headless Chrome opens every demo on a laptop and a phone viewport: no console errors, no blank canvas, screenshots in `build/shots/` |
+| `make screenshots` | Headless Chrome steps each demo a fixed number of times and compares the canvas with `tests/screenshots/` within a tolerance; failures in `build/screenshots/` |
+| `make screenshots-update` | Rewrites the stored images in `tests/screenshots/` |
+| `make replays-update` | Replays `tests/replays/*.replay` natively and rewrites each log's hash line |
 | `make shots-native` | One PNG per demo from the native viewer (`--shot FILE FRAMES [--drag]`) |
 
 Emscripten version is pinned in `tools/emsdk-version`. Locally: `source ~/.local/emsdk/emsdk_env.sh`.

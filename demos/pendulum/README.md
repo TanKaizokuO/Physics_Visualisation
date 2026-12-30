@@ -146,5 +146,7 @@ chaotic, and sin and cos may round differently on each platform.
   after some seconds. Both are accurate; neither is "the" answer.
 - Angles are not wrapped, so a pendulum that loops keeps counting turns. Doubles leave about
   10⁻¹² rad of resolution even after hours of looping.
-- Speed has not been measured yet (NEW-3). The estimate for 2,000 copies is about 260,000
-  sin/cos calls per frame; if that misses the budget, lower the default or the maximum copies.
+- Speed (NEW-3): `make bench` and `make bench-web` on 30 December 2026, run under heavy load (so
+  upper bounds), put the many-copies scene at the default 500 copies at a median 0.67 ms per frame
+  natively and 0.60 ms in WebAssembly (Node). 2,000 copies, about 260,000 sin/cos calls per frame,
+  were not measured; if that misses the budget, lower the default or the maximum copies.

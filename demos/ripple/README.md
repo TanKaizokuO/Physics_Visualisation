@@ -204,4 +204,6 @@ into this file.
 - Heights are floats. The energy is conserved to float rounding, not exactly.
 - Point-source heights use the continuum far-field formula, and the per-scene colour ranges are
   estimates; both may need tuning once the page draws them.
-- Speed has not been measured yet (NEW-3). Each frame is about 885,000 cell updates.
+- Speed (NEW-3): each frame is about 885,000 cell updates. `make bench` and `make bench-web` on
+  30 December 2026, run under heavy load (so upper bounds), put every scene at a median of 0.89 to
+  1.03 ms per frame natively and 0.35 to 0.38 ms in WebAssembly (Node).
