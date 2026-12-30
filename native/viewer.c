@@ -26,7 +26,17 @@
  * (so the picture does not depend on the machine's speed) into an offscreen
  * 1280 x 800 image (so a tiling window manager cannot change its size), saves
  * the last one as a PNG and exits; --drag adds a mouse drag across the middle
- * of the view during the second quarter of the frames. */
+ * of the view during the second quarter of the frames.
+ *
+ * Text is drawn with a TrueType font found at run time (the VIEWER_FONT
+ * environment variable, then common system paths, then fontconfig), loaded at
+ * each size the viewer uses with every code point of the demo's info text plus
+ * Greek, sub- and superscripts and maths signs, so labels such as "tan θ" and
+ * "θ₁" read as on the page. raylib's own font has ASCII only; it is kept when
+ * no such font is found. */
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L /* popen and pclose, to ask fontconfig for a font */
+#endif
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -127,6 +137,277 @@ static void to_world(const ViewXf *t, Vector2 p, float *x, float *y)
 {
     *x = t->x0 + (p.x - t->ox) / t->s;
     *y = t->y1 - (p.y - t->oy) / t->s;
+}
+
+/* ---- Text ---------------------------------------------------------------------- */
+
+/* Every size the viewer draws text at gets its own atlas, rendered at that
+ * pixel height, so small chart labels stay sharp. */
+static const int TEXT_SIZES[] = { 11, 12, 16, 18, 20 };
+#define TEXT_SIZE_COUNT ((int)(sizeof TEXT_SIZES / sizeof TEXT_SIZES[0]))
+static Font g_font[TEXT_SIZE_COUNT];
+static int  g_have_font; /* 0: raylib's ASCII font, through DrawText and MeasureText */
+
+/* Code points to load: ranges always loaded, then those of the info text. */
+static const int TEXT_RANGES[][2] = {
+    { 0x0020, 0x007E }, /* ASCII                                                */
+    { 0x00A0, 0x00FF }, /* Latin-1: ° ± ² ³ · ¹ ½ × ÷ and accented letters      */
+    { 0x0127, 0x0127 }, /* ħ                                                    */
+    { 0x0391, 0x03A1 }, /* Greek capitals (U+03A2 is unassigned)                */
+    { 0x03A3, 0x03A9 },
+    { 0x03B1, 0x03C9 }, /* Greek small letters                                  */
+    { 0x03D1, 0x03D1 }, /* ϑ                                                    */
+    { 0x03D5, 0x03D5 }, /* ϕ                                                    */
+    { 0x03F5, 0x03F5 }, /* ϵ                                                    */
+    { 0x1D62, 0x1D65 }, /* subscripts i r u v                                   */
+    { 0x2013, 0x2014 }, /* – —                                                  */
+    { 0x2018, 0x201D }, /* quotation marks                                      */
+    { 0x2022, 0x2022 }, /* •                                                    */
+    { 0x2026, 0x2026 }, /* …                                                    */
+    { 0x2032, 0x2033 }, /* ′ ″                                                  */
+    { 0x2070, 0x2071 }, /* superscripts ⁰ ⁱ (¹ ² ³ are Latin-1)                 */
+    { 0x2074, 0x208E }, /* superscripts ⁴..⁹ ⁿ and subscripts ₀..₉, with signs  */
+    { 0x2090, 0x209C }, /* subscripts ₐ..ₜ                                      */
+    { 0x2190, 0x2195 }, /* arrows                                               */
+    { 0x21D2, 0x21D2 }, /* ⇒                                                    */
+    { 0x2202, 0x2202 }, /* ∂                                                    */
+    { 0x2206, 0x2207 }, /* ∆ ∇                                                  */
+    { 0x2211, 0x2213 }, /* ∑ − ∓                                                */
+    { 0x221A, 0x221A }, /* √                                                    */
+    { 0x221D, 0x221E }, /* ∝ ∞                                                  */
+    { 0x222B, 0x222B }, /* ∫                                                    */
+    { 0x2248, 0x2248 }, /* ≈                                                    */
+    { 0x2260, 0x2261 }, /* ≠ ≡                                                  */
+    { 0x2264, 0x2265 }, /* ≤ ≥                                                  */
+    { 0x22C5, 0x22C5 }, /* ⋅                                                    */
+    { 0x2C7C, 0x2C7C }, /* subscript j                                          */
+};
+
+/* A font is taken at once if it has all of these and every code point of the
+ * info text; otherwise the one that misses fewest. */
+static const int TEXT_NEED[] = { 0x03B8, 0x2081, 0x2082, 0x00B7, 0x00B2, 0x00B3, 0x221A, 0x2207, 0x2202,
+                                 0x0127, 0x03C8, 0x03A3, 0x03BC, 0x03BB, 0x03B5, 0x00D7, 0x2212, 0x2248,
+                                 0x2264, 0x2265, 0x00B0 };
+
+#define MAX_CODEPOINTS 768
+static int g_cps[MAX_CODEPOINTS];
+static int g_cp_count;
+static int g_need[MAX_CODEPOINTS]; /* the non-ASCII ones a font should have */
+static int g_need_count;
+
+static int cp_find(const int *list, int n, int cp)
+{
+    for (int i = 0; i < n; i++)
+        if (list[i] == cp) return 1;
+    return 0;
+}
+
+static void cp_add(int cp, int need)
+{
+    if (cp < 0x20 || cp == 0x7F) return;
+    if (!cp_find(g_cps, g_cp_count, cp) && g_cp_count < MAX_CODEPOINTS) g_cps[g_cp_count++] = cp;
+    if (need && cp > 0x7E && !cp_find(g_need, g_need_count, cp) && g_need_count < MAX_CODEPOINTS)
+        g_need[g_need_count++] = cp;
+}
+
+static void cp_add_text(const char *s)
+{
+    while (s && *s) {
+        int n = 0;
+        int cp = GetCodepointNext(s, &n);
+        cp_add(cp, 1);
+        s += n > 0 ? n : 1;
+    }
+}
+
+/* Every string of the info the viewer can draw, and the equations (not drawn
+ * yet, but cheap to have). */
+static void collect_codepoints(void)
+{
+    g_cp_count = g_need_count = 0;
+    for (size_t r = 0; r < sizeof TEXT_RANGES / sizeof TEXT_RANGES[0]; r++)
+        for (int cp = TEXT_RANGES[r][0]; cp <= TEXT_RANGES[r][1]; cp++) cp_add(cp, 0);
+    for (size_t i = 0; i < sizeof TEXT_NEED / sizeof TEXT_NEED[0]; i++) cp_add(TEXT_NEED[i], 1);
+    cp_add_text(g_info.name);
+    for (int i = 0; i < g_info.scene_count; i++) cp_add_text(g_info.scenes[i].name);
+    for (int i = 0; i < g_info.param_count; i++) {
+        const InfoParam *p = &g_info.params[i];
+        cp_add_text(p->name);
+        cp_add_text(p->unit);
+        for (int k = 0; k < p->option_count; k++) cp_add_text(p->options[k]);
+    }
+    for (int i = 0; i < g_info.action_count; i++) cp_add_text(g_info.actions[i].name);
+    for (int i = 0; i < g_info.metric_count; i++) {
+        cp_add_text(g_info.metrics[i].name);
+        cp_add_text(g_info.metrics[i].unit);
+    }
+    for (int i = 0; i < g_info.chart_count; i++) {
+        const InfoChart *c = &g_info.charts[i];
+        cp_add_text(c->title);
+        cp_add_text(c->x);
+        cp_add_text(c->y);
+        for (int k = 0; k < c->series_count && k < DEMO_MAX_SERIES; k++) cp_add_text(c->series[k]);
+    }
+    for (int i = 0; i < g_info.equation_count; i++) cp_add_text(g_info.equations[i].text);
+}
+
+static int font_has(const Font *f, int cp)
+{
+    for (int i = 0; i < f->glyphCount; i++)
+        if (f->glyphs[i].value == cp) return 1;
+    return 0;
+}
+
+/* How many needed glyphs the font file misses, loaded at one size; -1 if it
+ * is not a usable font (raylib then falls back to its own) or lacks part of
+ * ASCII. */
+static int font_missing(const char *path)
+{
+    const char *ext = strrchr(path, '.');
+    if (!ext || !FileExists(path)) return -1;
+    int size = 0;
+    unsigned char *data = LoadFileData(path, &size);
+    if (!data) return -1;
+    Font f = LoadFontFromMemory(ext, data, size, TEXT_SIZES[TEXT_SIZE_COUNT - 2], g_cps, g_cp_count);
+    UnloadFileData(data);
+    if (f.texture.id == 0 || f.texture.id == GetFontDefault().texture.id || !IsFontValid(f)) return -1;
+    int missing = 0;
+    for (int cp = 0x21; cp <= 0x7E && missing >= 0; cp++)
+        if (!font_has(&f, cp)) missing = -1;
+    for (int i = 0; i < g_need_count && missing >= 0; i++) missing += !font_has(&f, g_need[i]);
+    UnloadFont(f);
+    return missing;
+}
+
+/* Where fonts with Greek and maths signs usually are: DejaVu Sans and
+ * FreeSans have every glyph the demos use; Noto Sans and Liberation Sans lack
+ * some maths signs or subscripts. */
+static const char *const FONT_PATHS[] = {
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",          /* Debian, Ubuntu  */
+    "/usr/share/fonts/TTF/DejaVuSans.ttf",                      /* Arch            */
+    "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",        /* Fedora          */
+    "/usr/share/fonts/dejavu/DejaVuSans.ttf",                   /* older Fedora, Alpine */
+    "/usr/local/share/fonts/dejavu/DejaVuSans.ttf",             /* FreeBSD         */
+    "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
+    "/usr/share/fonts/gnu-free/FreeSans.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+    "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+    "/usr/share/fonts/google-noto/NotoSans-Regular.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    "/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf",
+    "/Library/Fonts/Arial Unicode.ttf",                         /* macOS           */
+    "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+    "C:/Windows/Fonts/segoeui.ttf",                             /* Windows         */
+    "C:/Windows/Fonts/arial.ttf",
+};
+
+/* fontconfig's best sans-serif font with θ, ₁ and ∇, if fc-match is there. */
+static int fontconfig_path(char *buf, size_t n)
+{
+    buf[0] = '\0';
+#if !defined(_WIN32)
+    FILE *p = popen("fc-match --format='%{file}' 'sans-serif:charset=3b8 2081 2207' 2>/dev/null", "r");
+    if (!p) return 0;
+    if (!fgets(buf, (int)n, p)) buf[0] = '\0';
+    pclose(p);
+    buf[strcspn(buf, "\r\n")] = '\0';
+#else
+    (void)n;
+#endif
+    return buf[0] != '\0';
+}
+
+/* Picks a font (the first with every needed glyph, else the one missing
+ * fewest) and loads it at every size. Needs the window (textures). */
+static void load_text_font(void)
+{
+    collect_codepoints();
+    static char best[512], fc[512];
+    int best_missing = -1;
+    const char *env = getenv("VIEWER_FONT");
+    const int listed = (int)(sizeof FONT_PATHS / sizeof FONT_PATHS[0]);
+    /* VIEWER_FONT wins if it is a usable font at all; then the list, and last
+     * fontconfig (asked only if no listed font is complete). */
+    for (int i = -1; i <= listed && best_missing != 0; i++) {
+        const char *path = i < 0 ? env : i < listed ? FONT_PATHS[i] : fontconfig_path(fc, sizeof fc) ? fc : NULL;
+        if (!path || !path[0]) continue;
+        int missing = font_missing(path);
+        if (missing >= 0 && (best_missing < 0 || missing < best_missing)) {
+            snprintf(best, sizeof best, "%s", path);
+            best_missing = missing;
+        }
+        if (i < 0 && missing >= 0) break;
+    }
+    if (best_missing < 0) {
+        fprintf(stderr, "viewer: no TrueType font found; text uses raylib's ASCII font, so Greek letters and "
+                        "maths signs show as '?' (set VIEWER_FONT to a .ttf file)\n");
+        return;
+    }
+    int size = 0, loaded = 0;
+    unsigned char *data = LoadFileData(best, &size);
+    for (int s = 0; data && s < TEXT_SIZE_COUNT; s++) {
+        g_font[s] = LoadFontFromMemory(strrchr(best, '.'), data, size, TEXT_SIZES[s], g_cps, g_cp_count);
+        if (g_font[s].texture.id == 0 || g_font[s].texture.id == GetFontDefault().texture.id) break;
+        loaded++;
+    }
+    if (data) UnloadFileData(data);
+    if (loaded < TEXT_SIZE_COUNT) {
+        for (int s = 0; s < loaded; s++) UnloadFont(g_font[s]);
+        fprintf(stderr, "viewer: could not load %s at every size; text uses raylib's ASCII font\n", best);
+        return;
+    }
+    g_have_font = 1;
+    if (best_missing > 0)
+        fprintf(stderr, "viewer: %s lacks %d of the glyphs the labels use; those show as '?'\n", best, best_missing);
+}
+
+static void unload_text_font(void)
+{
+    if (!g_have_font) return;
+    for (int s = 0; s < TEXT_SIZE_COUNT; s++) UnloadFont(g_font[s]);
+    g_have_font = 0;
+}
+
+static const Font *font_for(int size)
+{
+    int k = 0;
+    for (int s = 1; s < TEXT_SIZE_COUNT; s++)
+        if (abs(TEXT_SIZES[s] - size) < abs(TEXT_SIZES[k] - size)) k = s;
+    return &g_font[k];
+}
+
+/* Combining marks (U+0300..U+036F, such as the hat in p̂) have no advance in
+ * the font and are drawn over the letter before them; raylib's DrawTextEx
+ * would move on by their width. */
+static int is_combining(int cp) { return cp >= 0x0300 && cp <= 0x036F; }
+
+/* Walks the text glyph by glyph; draws it if `draw`, and returns its width. */
+static int text_run(const char *text, int x, int y, int size, Color c, int draw)
+{
+    const Font *f = font_for(size);
+    float k = (float)size / (float)f->baseSize, pen = (float)x;
+    for (const char *s = text; s && *s;) {
+        int n = 0;
+        int cp = GetCodepointNext(s, &n);
+        s += n > 0 ? n : 1;
+        int gi = GetGlyphIndex(*f, cp);
+        float adv = f->glyphs[gi].advanceX > 0 ? (float)f->glyphs[gi].advanceX : f->recs[gi].width;
+        if (is_combining(cp) && f->glyphs[gi].value == cp) adv = 0.0f;
+        if (draw && cp != ' ') DrawTextCodepoint(*f, cp, (Vector2){ pen, (float)y }, (float)size, c);
+        pen += adv * k;
+    }
+    return (int)ceilf(pen - (float)x);
+}
+
+static void draw_text(const char *text, int x, int y, int size, Color c)
+{
+    if (g_have_font) text_run(text, x, y, size, c, 1);
+    else DrawText(text, x, y, size, c);
+}
+
+static int measure_text(const char *text, int size)
+{
+    return g_have_font ? text_run(text, 0, 0, size, BLANK, 0) : MeasureText(text, size);
 }
 
 /* ---- Palettes: the same colours as the page (web/js/render/shaders.js) -------- */
@@ -531,7 +812,7 @@ static void draw_chart(const DemoChart *c, const InfoChart *ic, int x, int y)
     static const Color series_color[DEMO_MAX_SERIES] = { { 102, 191, 255, 255 }, { 255, 170, 70, 255 } };
     char text[96];
     DrawRectangle(x, y, CHART_W, CHART_H, Fade(BLACK, 0.62f));
-    DrawText(ic->title, x + 8, y + 5, CHART_FONT + 2, RAYWHITE);
+    draw_text(ic->title, x + 8, y + 5, CHART_FONT + 2, RAYWHITE);
 
     /* Plot area, with room for numbers on the left and labels below. */
     const int px = x + 58, py = y + 28, pw = CHART_W - 58 - 10, ph = CHART_H - 28 - 34;
@@ -540,15 +821,15 @@ static void draw_chart(const DemoChart *c, const InfoChart *ic, int x, int y)
     chart_range(c, 1, &y0, &y1);
     DrawRectangleLines(px, py, pw, ph, Fade(LIGHTGRAY, 0.5f));
     snprintf(text, sizeof text, "%.4g", (double)y1);
-    DrawText(text, px - 6 - MeasureText(text, CHART_FONT - 2), py, CHART_FONT - 2, LIGHTGRAY);
+    draw_text(text, px - 6 - measure_text(text, CHART_FONT - 2), py, CHART_FONT - 2, LIGHTGRAY);
     snprintf(text, sizeof text, "%.4g", (double)y0);
-    DrawText(text, px - 6 - MeasureText(text, CHART_FONT - 2), py + ph - (CHART_FONT - 2), CHART_FONT - 2, LIGHTGRAY);
+    draw_text(text, px - 6 - measure_text(text, CHART_FONT - 2), py + ph - (CHART_FONT - 2), CHART_FONT - 2, LIGHTGRAY);
     snprintf(text, sizeof text, "%.4g", (double)x0);
-    DrawText(text, px, py + ph + 3, CHART_FONT - 2, LIGHTGRAY);
+    draw_text(text, px, py + ph + 3, CHART_FONT - 2, LIGHTGRAY);
     snprintf(text, sizeof text, "%.4g", (double)x1);
-    DrawText(text, px + pw - MeasureText(text, CHART_FONT - 2), py + ph + 3, CHART_FONT - 2, LIGHTGRAY);
-    if (ic->x[0]) DrawText(ic->x, px + (pw - MeasureText(ic->x, CHART_FONT - 2)) / 2, py + ph + 3, CHART_FONT - 2, GRAY);
-    if (ic->y[0]) DrawText(ic->y, x + CHART_W - 10 - MeasureText(ic->y, CHART_FONT - 2), y + 7, CHART_FONT - 2, GRAY);
+    draw_text(text, px + pw - measure_text(text, CHART_FONT - 2), py + ph + 3, CHART_FONT - 2, LIGHTGRAY);
+    if (ic->x[0]) draw_text(ic->x, px + (pw - measure_text(ic->x, CHART_FONT - 2)) / 2, py + ph + 3, CHART_FONT - 2, GRAY);
+    if (ic->y[0]) draw_text(ic->y, x + CHART_W - 10 - measure_text(ic->y, CHART_FONT - 2), y + 7, CHART_FONT - 2, GRAY);
 
     /* Legend under the axis: one swatch and name per series. */
     int sc = c->series_count < 0 ? 0 : c->series_count > DEMO_MAX_SERIES ? DEMO_MAX_SERIES : c->series_count;
@@ -556,8 +837,8 @@ static void draw_chart(const DemoChart *c, const InfoChart *ic, int x, int y)
     for (int s = 0; s < sc && s < ic->series_count; s++) {
         int ly = y + CHART_H - 13;
         DrawRectangle(lx, ly + 4, 12, 3, series_color[s]);
-        DrawText(ic->series[s], lx + 16, ly, CHART_FONT - 3, LIGHTGRAY);
-        lx += 16 + MeasureText(ic->series[s], CHART_FONT - 3) + 14;
+        draw_text(ic->series[s], lx + 16, ly, CHART_FONT - 3, LIGHTGRAY);
+        lx += 16 + measure_text(ic->series[s], CHART_FONT - 3) + 14;
     }
 
     float sx = (float)pw / (x1 - x0), sy = (float)ph / (y1 - y0);
@@ -709,18 +990,18 @@ static void draw_text_panel(const DemoFrame *f)
     snprintf(line, sizeof line, "%s  -  %s (%d/%d)%s", g_info.name[0] ? g_info.name : DEMO_RESULT_NAME,
              g_info.scene_count ? g_info.scenes[g_scene].name : "?", g_scene + 1, g_info.scene_count,
              g_paused ? "   PAUSED" : "");
-    DrawText(line, x, y, FONT + 2, RAYWHITE);
+    draw_text(line, x, y, FONT + 2, RAYWHITE);
     y += LINE + 4;
     snprintf(line, sizeof line, "%d fps   speed %.2fx   sim %.1f s   [%s]", GetFPS(), (double)g_speed,
              f ? (double)f->sim_time : 0.0, DEMO_RESULT_NAME);
-    DrawText(line, x, y, FONT, LIGHTGRAY);
+    draw_text(line, x, y, FONT, LIGHTGRAY);
     y += LINE + 4;
 
     for (int i = 0; i < g_info.param_count; i++) {
         char text[200];
         param_text(&g_info.params[i], text, sizeof text);
         snprintf(line, sizeof line, "%s %s", i == g_selected ? ">" : " ", text);
-        DrawText(line, x, y, FONT, i == g_selected ? YELLOW : RAYWHITE);
+        draw_text(line, x, y, FONT, i == g_selected ? YELLOW : RAYWHITE);
         y += LINE;
     }
     if (f) {
@@ -739,12 +1020,12 @@ static void draw_text_panel(const DemoFrame *f)
             }
             snprintf(line, sizeof line, "  %s: %.4g %s", g_info.metrics[i].name, (double)f->metrics[i],
                      g_info.metrics[i].unit);
-            DrawText(line, x, y, FONT, SKYBLUE);
+            draw_text(line, x, y, FONT, SKYBLUE);
             y += LINE;
         }
         if (pieces) {
             snprintf(line, sizeof line, "  State hash: %0*llx", (pieces > 4 ? 4 : pieces) * 4, hash);
-            DrawText(line, x, y, FONT, SKYBLUE);
+            draw_text(line, x, y, FONT, SKYBLUE);
             y += LINE;
         }
     }
@@ -753,11 +1034,11 @@ static void draw_text_panel(const DemoFrame *f)
         line[0] = '\0';
         for (int i = 0; i < g_info.action_count && i < 8 && len < (int)sizeof line - 40; i++)
             len += snprintf(line + len, sizeof line - (size_t)len, "F%d %s  ", i + 1, g_info.actions[i].name);
-        DrawText(line, x, y, FONT, LIGHTGRAY);
+        draw_text(line, x, y, FONT, LIGHTGRAY);
         y += LINE;
     }
-    DrawText("Space pause  R reset  1-9 scenes  Tab tool  . step", x, y + 4, FONT - 2, GRAY);
-    DrawText("Up/Down pick  Left/Right change (Shift x10)  H hide", x, y + 4 + LINE - 2, FONT - 2, GRAY);
+    draw_text("Space pause  R reset  1-9 scenes  Tab tool  . step", x, y + 4, FONT - 2, GRAY);
+    draw_text("Up/Down pick  Left/Right change (Shift x10)  H hide", x, y + 4 + LINE - 2, FONT - 2, GRAY);
 }
 
 /* ---- Main ---------------------------------------------------------------------------- */
@@ -837,6 +1118,7 @@ int main(int argc, char **argv)
         return 1;
     }
     SetWindowMinSize(480, 320);
+    load_text_font();
     SetTargetFPS(shot_file ? 0 : 240); /* a ceiling in case vsync is not available */
     int frame_no = 0, status = 0;
 
@@ -846,6 +1128,7 @@ int main(int argc, char **argv)
         shot_target = LoadRenderTexture(SHOT_W, SHOT_H);
         if (shot_target.id == 0) {
             fprintf(stderr, "viewer: could not make a %d x %d render target\n", SHOT_W, SHOT_H);
+            unload_text_font();
             CloseWindow();
             return 1;
         }
@@ -926,6 +1209,7 @@ int main(int argc, char **argv)
         }
     }
     if (shot_target.id) UnloadRenderTexture(shot_target);
+    unload_text_font();
 
     for (int i = 0; i < DEMO_MAX_LAYERS; i++) {
         if (g_fields[i].tex.id) UnloadTexture(g_fields[i].tex);

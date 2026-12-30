@@ -96,7 +96,7 @@ enum { TOOL_DRAG, TOOL_THROW, TOOL_CUT, TOOL_EXPLODE };
 enum { A_RESET, A_EXPLODE };
 enum { L_STATIC, L_BODIES, L_OUTLINES, L_LINES, L_GHOST, L_JOINTS, L_CONTACTS, L_NORMALS, L_COUNT };
 enum { M_BODIES, M_ASLEEP, M_CONTACTS, M_JOINTS, M_MASS, M_ENERGY, M_MOMENTUM, M_HEIGHT, M_TAN, M_PHYSICS,
-       M_COUNT };
+       M_IMPACTS, M_COUNT };
 enum { C_HEIGHT, C_ENERGY, C_FALLEN, C_JOINTS, C_SLIDE }; /* index into "charts" */
 
 _Static_assert((int)SCENE_COUNT == (int)BOXES_SCENE_COUNT, "boxes.h scene list");
@@ -156,7 +156,8 @@ static const char INFO[] =
     "{\"name\":\"Contact points\",\"unit\":\"\"},{\"name\":\"Joints\",\"unit\":\"\"},"
     "{\"name\":\"Total mass\",\"unit\":\"kg\"},{\"name\":\"Energy\",\"unit\":\"J\"},"
     "{\"name\":\"Momentum\",\"unit\":\"kg m/s\"},{\"name\":\"Highest corner\",\"unit\":\"m\"},"
-    "{\"name\":\"tan \\u03b8 of the slope\",\"unit\":\"\"},{\"name\":\"Physics\",\"unit\":\"ms\"}],"
+    "{\"name\":\"tan \\u03b8 of the slope\",\"unit\":\"\"},{\"name\":\"Physics\",\"unit\":\"ms\"},"
+    "{\"name\":\"Impacts\",\"unit\":\"\"}],"
     "\"charts\":["
     "{\"title\":\"Stack height\",\"x\":\"Time (s)\",\"y\":\"Height (m)\","
     "\"series\":[\"Highest corner\",\"At the start\"]},"
@@ -959,6 +960,11 @@ const DemoFrame *demo_frame(void)
     f->metrics[M_HEIGHT] = (float)highest_corner();
     f->metrics[M_TAN] = (float)tan(params[P_SLOPE].value * DEG);
     f->metrics[M_PHYSICS] = g.stepper.last_ms;
+    /* Impacts: a running count since the scene was built (rb_world_init clears it) of pairs
+     * that met at RB_IMPACT_SPEED or faster, for the page's optional click sound
+     * (web/js/sound.js plays the rise from one frame to the next). Exact as a float up to
+     * 2^24, then it starts again from 0, which the page reads as a new count. */
+    f->metrics[M_IMPACTS] = (float)(world.impacts & 0xFFFFFFu);
 
     f->changed = g.dirty;
     if (g.dirty) { /* otherwise the layers and charts from last time still hold */

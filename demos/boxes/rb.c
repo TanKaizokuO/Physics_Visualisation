@@ -667,6 +667,7 @@ static void prepare_contacts(RbWorld *w, double h)
         r->active = A->ime > 0.0 || B->ime > 0.0;
         if (!r->active) continue;
         const double nx = r->nx, ny = r->ny, tx = ny, ty = -nx;
+        int impact = 0;
         for (int q = 0; q < r->count; q++) {
             RbContact *c = &r->c[q];
             c->rax = c->x - A->x;
@@ -688,11 +689,13 @@ static void prepare_contacts(RbWorld *w, double h)
             /* Restitution, once the surfaces meet within this substep. */
             if (r->restitution > 0.0 && vn < -RB_RESTITUTION_THRESHOLD && c->sep + vn * h < 0.0)
                 c->target = -r->restitution * vn;
+            if (vn <= -RB_IMPACT_SPEED && c->sep + vn * h < 0.0) impact = 1;
             const double depth = -c->sep - RB_LINEAR_SLOP;
             c->bias = depth > 0.0 ? dmin(RB_BAUMGARTE * depth, RB_MAX_CORRECTION) / h : 0.0;
             c->pb = 0.0;
             if (!w->warm) c->pn = c->pt = 0.0;
         }
+        w->impacts += (uint32_t)impact; /* counted only: nothing in the step reads it */
     }
 }
 

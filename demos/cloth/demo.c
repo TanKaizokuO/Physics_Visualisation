@@ -29,9 +29,9 @@
  * Charts (demo_info "charts"; each frame shows the ones its scene uses):
  *   0 Curtain: the tension in each thread of the middle column against the
  *     weight hanging below it
- *   1 Chain: the chain's nodes against the exact catenary
- *   2 every scene but the Chain: the most loaded thread, as a share of the
- *     strength, recorded once per step (the chain's threads cannot break)
+ *   1 Chain test: the chain's nodes against the exact catenary
+ *   2 every scene but the Chain test: the most loaded thread, as a share of
+ *     the strength, recorded once per step (the chain's threads cannot break)
  */
 #include <math.h>
 #include <stdint.h>
@@ -58,7 +58,7 @@
 #define FLAG_WIND 18.0f /* m/s, set by the flag scene                           */
 #define MID_COLUMN (SHEET_NX / 2) /* the curtain column the tension chart follows */
 
-/* The Chain scene is test.c's catenary check moved into the view: 30 threads
+/* The Chain test scene is test.c's catenary check moved into the view: 30 threads
  * of CLOTH_SPACING (S = 7.5 m) between pins D = 6 m apart, released from the
  * straight line between them (so every thread starts slack). It sags about
  * 2 m, to y = 5.5 m. The falling chain jerks taut with about 27 N, more than
@@ -132,11 +132,11 @@ static const char INFO[] =
     "read from its Lagrange multiplier as lambda/h^2 and averaged over a step, passes the "
     "strength setting. The tests compare a hanging chain with the exact catenary, the tension at "
     "the top of a chain with the weight below it, and the load that breaks a thread with its "
-    "setting; the Chain scene and the live charts show the same comparisons. Limits: the "
+    "setting; the Chain test scene and the live charts show the same comparisons. Limits: the "
     "cloth lives in the plane and never collides with itself.\","
     "\"world\":{\"x0\":0,\"y0\":0,\"x1\":16,\"y1\":9},"
     "\"scenes\":[{\"id\":0,\"name\":\"Curtain\"},{\"id\":1,\"name\":\"Flag in wind\"},"
-    "{\"id\":2,\"name\":\"Net\"},{\"id\":3,\"name\":\"Chain\"}],"
+    "{\"id\":2,\"name\":\"Net\"},{\"id\":3,\"name\":\"Chain test\"}],"
     "\"params\":["
     "{\"id\":0,\"name\":\"Tool\",\"kind\":\"choice\",\"options\":[\"Pull\",\"Cut\",\"Throw\"],"
     "\"default\":0},"

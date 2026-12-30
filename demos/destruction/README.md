@@ -106,6 +106,12 @@ the bonds-intact chart drops at exactly those steps. A structure standing still 
 `h` is the substep, `(1/60 s) / 8`; `demo.c` fails to compile if `DX_SUBSTEPS` changes without the
 text. The metrics Weight hung and Predicted break are 0 outside the Strip test.
 
+The last metric, **Impacts**, drives the page's optional click sound (`web/js/sound.js`): a running
+count, since the scene was built, of contacts that took load in a step while closing at 1 m/s or
+faster, read after each `pe_step` from the engine's own list of the step's impacts (`PeWorld.hit`), so
+the step is the same with or without it. 1 m/s rather than the Circles demo's 2 m/s: a bonded wall
+crumbles gently, and 2 m/s would count under a third of the Wall's impacts.
+
 **Inside view: Show contact forces.** With the toggle on, the bonds and the contacts are drawn in
 the diverging palette (DIVERGE), dark at the middle of the scale:
 

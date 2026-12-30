@@ -134,7 +134,15 @@ p = Σ mᵢvᵢ stays put while nothing outside pushes (Momentum change); E = Σ
 
 **Metrics** (index, name, unit): 0 Circles, 1 Awake, 2 Contacts, 3 Physics (ms), 4 Steps (engine steps
 since `demo_init`), 5 to 8 Hash bits 0-15, 16-31, 32-47, 48-63 (unit `hash`), 9 Energy (kJ), 10 Momentum
-change (%, the Momentum test only, else 0).
+change (%, the Momentum test only, else 0), 11 Impacts.
+
+**Impacts** drives the page's optional click sound (`web/js/sound.js`): a running count, since
+`demo_init`, of contacts that took load in a step while their circles closed at 2 m/s or faster. It is
+read after each step from the engine's own list of that step's impacts (`PeWorld.hit`, filled from
+1 m/s, at most 4,096 a step), so the step and the state hash are exactly as without it. The count
+depends only on the state, so the same seed and scene give the same count. A float holds it exactly up
+to 2^24; then it starts again from 0, which the page reads as a new count. The big scenes reach about
+2,000 impacts a second in the large world, Ropes and bridge about 20.
 
 **The bit-for-bit badge.** Metrics 5 to 8 are `pe_hash()` in four 16-bit pieces, least significant first,
 each exact in a float. They follow the live state until Steps reaches 3,600, then hold the value taken

@@ -93,7 +93,7 @@ enum { P_TOOL, P_STRENGTH, P_BALL, P_GRAVITY, P_FORCES, P_COUNT };
 enum { TOOL_BALL, TOOL_THROW, TOOL_HAND };
 enum { A_RESET, A_EXPLODE };
 enum { L_CIRCLES, L_BONDS, L_ROPE, L_BALL, L_GHOST, L_GUIDE, L_CONTACTS, L_COUNT };
-enum { M_CIRCLES, M_BONDS, M_BROKEN, M_PHYSICS, M_PEAK, M_HUNG, M_PREDICT, M_COUNT };
+enum { M_CIRCLES, M_BONDS, M_BROKEN, M_PHYSICS, M_PEAK, M_HUNG, M_PREDICT, M_IMPACTS, M_COUNT };
 enum { C_PEAK, C_INTACT, C_STRIP };
 
 /* The equations name h = 1/480 s. */
@@ -159,7 +159,7 @@ static const char INFO[] =
     "\"metrics\":[{\"name\":\"Circles\",\"unit\":\"\"},{\"name\":\"Bonds\",\"unit\":\"\"},"
     "{\"name\":\"Broken\",\"unit\":\"\"},{\"name\":\"Physics\",\"unit\":\"ms\"},"
     "{\"name\":\"Highest bond load\",\"unit\":\"%\"},{\"name\":\"Weight hung\",\"unit\":\"N\"},"
-    "{\"name\":\"Predicted break\",\"unit\":\"N\"}],"
+    "{\"name\":\"Predicted break\",\"unit\":\"N\"},{\"name\":\"Impacts\",\"unit\":\"\"}],"
     "\"charts\":["
     "{\"title\":\"Highest bond load\",\"x\":\"Time (s)\",\"y\":\"% of strength\","
     "\"series\":[\"Most loaded bond\",\"Breaks at 100%\"]},"
@@ -212,6 +212,7 @@ static struct {
     double hungMass;          /* kg below the top row still bonded to it        */
     int    stripApart;        /* the grip came off: gravity is held             */
     int    aliveSeen;         /* bonds.alive when hungMass was last found       */
+    uint32_t impacts;         /* hard impacts since the scene was built         */
 } g = {.tool = -1};
 
 /* Previous step's positions and angles, by body slot, for blending. */
@@ -313,6 +314,7 @@ static void load_scene(int scene)
     g.hungMass = 0.0;
     g.stripApart = 0;
     g.aliveSeen = 0;
+    g.impacts = 0;
     demo_kit_trace_reset(&peakTrace);
     demo_kit_trace_reset(&intactTrace);
     demo_kit_trace_reset(&stripTrace);
@@ -476,6 +478,21 @@ static float highest_load(void)
     return top;
 }
 
+/* Impacts (the last metric), for the page's optional click sound (web/js/sound.js plays the
+ * rise of the count from one frame to the next): contacts that took load in a step while
+ * closing at IMPACT_SPEED or faster, read after pe_step from the engine's own list of the
+ * step's impacts (PeWorld.hit, at most PE_MAX_HITS a step). Only read, so the step is the
+ * same with or without it. 1 m/s, the engine's own hitSpeed that fills the list: a wall of
+ * bonded circles crumbles gently, and the Circles demo's 2 m/s would count under a third of
+ * the Wall's impacts. */
+#define IMPACT_SPEED 1.0f
+
+static void count_impacts(void)
+{
+    for (int i = 0; i < world.hitCount; i++)
+        if (world.hit[i].speed >= IMPACT_SPEED) g.impacts++;
+}
+
 static void step_once(void *ctx)
 {
     (void)ctx;
@@ -496,6 +513,7 @@ static void step_once(void *ctx)
         prevA[s] = world.angle[s];
     }
     pe_step(&world);
+    count_impacts();
     dx_measure(&world, &bonds);
 
     /* Charts read the loads before any bond breaks, so the overshoot that
@@ -805,6 +823,9 @@ const DemoFrame *demo_frame(void)
     frame.metrics[M_PEAK] = g.peak;
     frame.metrics[M_HUNG] = inStrip ? (float)(g.stripG * g.hungMass) : 0.0f;
     frame.metrics[M_PREDICT] = inStrip ? (float)dx_strip_reference(&bonds, &strip) : 0.0f;
+    /* Exact as a float up to 2^24, then it starts again from 0 (the page reads a smaller
+     * count as a new one). */
+    frame.metrics[M_IMPACTS] = (float)(g.impacts & 0xFFFFFFu);
     fill_charts();
 
     frame.sim_time = (float)g.stepper.sim_time;

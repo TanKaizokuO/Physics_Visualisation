@@ -100,7 +100,7 @@ It acts through the drag term above.
 | Curtain | 40 × 25 nodes, the whole top row pinned to a rod |
 | Flag in wind | 28 × 16 nodes pinned along a pole; the scene sets the wind to 18 m/s |
 | Net | A 40 × 5 band between posts 8.5 m apart (its threads are 9.75 m long, so it sags); no bend links, no fill; three circles drop onto it |
-| Chain | The tests' catenary chain: 30 threads of 0.25 m (S = 7.5 m) between pins at (5, 7.5) and (11, 7.5), D = 6 m apart. It starts on the straight line between the pins, every thread slack, and falls into shape, sagging about 2 m. Threads only, no shear or bend links. Its threads never break, whatever the Strength (see below) |
+| Chain test | The tests' catenary chain: 30 threads of 0.25 m (S = 7.5 m) between pins at (5, 7.5) and (11, 7.5), D = 6 m apart. It starts on the straight line between the pins, every thread slack, and falls into shape, sagging about 2 m. Threads only, no shear or bend links. Its threads never break, whatever the Strength (see below) |
 
 Tools: **Pull** grabs the nearest node within 0.6 m and drags it, no faster than 12 m/s; a pinned
 node stays pinned where it is let go. **Cut** breaks every link a swipe crosses. **Throw**: drag
@@ -122,7 +122,7 @@ and scene give the same frames.
 | Chart | Scenes | Measured | Reference |
 |---|---|---|---|
 | **Tension down the middle column**: x thread number from the rod (1 to 24), y tension (N) | Curtain | The force `λ / h²` of each vertical thread of the middle column (column 20 of 0 to 39), refilled every frame; a torn thread shows 0 | The weight hanging below that thread: thread k holds the `25 − k` nodes below it, so `(25 − k) m g` with the live gravity, a straight line from 3.53 N to 0.147 N at 9.81 m/s² |
-| **Chain vs catenary**: x (m), y height (m) | Chain | The 31 nodes of the chain, pins included, at their drawn (blended) positions | The exact catenary `y = 7.5 − a (cosh(D/2a) − cosh((x − 8)/a))`, 61 samples, with `a` from `2a sinh(D/2a) = S` by the same bisection the tests use (`cloth_catenary_a` in `cloth.c`) |
+| **Chain vs catenary**: x (m), y height (m) | Chain test | The 31 nodes of the chain, pins included, at their drawn (blended) positions | The exact catenary `y = 7.5 − a (cosh(D/2a) − cosh((x − 8)/a))`, 61 samples, with `a` from `2a sinh(D/2a) = S` by the same bisection the tests use (`cloth_catenary_a` in `cloth.c`) |
 | **Highest thread load**: x time (s), y % of strength | Curtain, Flag, Net | Once per step, the largest `force / breaking force` over the threads, taken before breaking, so a thread that snaps shows by how much it overshot; the last 20 s | A line at 100%, where a thread breaks |
 
 **Why they prove something.** The force a thread reports, `λ / h²`, is the number that colours it
@@ -142,13 +142,13 @@ rest, so pulling or tearing the curtain makes the two lines part on purpose. The
 
 **Metrics** added after the first four (whose order is unchanged):
 
-| Metric | Unit | Curtain | Chain | Flag, Net |
+| Metric | Unit | Curtain | Chain test | Flag, Net |
 |---|---|---|---|---|
 | Top tension | N | Force in the top thread of the middle column | The upward pull of the thread at the left pin (its force times the sine of its angle) | 0 |
 | Weight below | N | `24 m g`, the weight that thread holds | `14.5 m g`: by symmetry each pin holds up half of the 29 hanging nodes | 0 |
 | Catenary gap | % | 0 | Largest vertical gap between a hanging node and the catenary, over the span D, × 100 | 0 |
 
-In the Chain, the pin thread is not vertical, so its full tension (about 2.60 N) is more than the
+In the Chain test, the pin thread is not vertical, so its full tension (about 2.60 N) is more than the
 weight it holds; the vertical part is what balances that weight, and it does to five digits.
 **Peak load** now includes the overshoot of a thread that breaks in the step, so it can read above
 100% for one frame.
@@ -193,10 +193,10 @@ raised to 3 /s to settle faster (drag damps motion; it changes no static shape o
 | Tension at the top of a hanging chain | 20 nodes hanging from one pin, 15 s | Weight below: `20 m g` | 5% |
 | Load that breaks one link | 10-link chain, every link 5 N; the bottom node pulled down at +0.25 N/s | The set breaking force; the load is the pull plus the chain's weight at the step the first thread breaks, which must be the top one | 5% |
 | Longest thread in a hanging sheet | The Curtain scene through `demo.h`, 10 s at default strength | Each column's length from rod to hem against 24 × 0.25 m | 5% stretch |
-| Charts are filled and finite | The Curtain and the Chain through `demo.h`, 5 s each | The Curtain shows 2 charts and the Chain 1; every chart has measured points and every point and axis value is finite | 0 problems |
+| Charts are filled and finite | The Curtain and the Chain test through `demo.h`, 5 s each | The Curtain shows 2 charts and the Chain test 1; every chart has measured points and every point and axis value is finite | 0 problems |
 | Autoplay does not tear the curtain | The `"autoplay"` keys read from `demo_info`, played through `demo_pointer` at 60 Hz for two loops as the page plays them (released at `loop_s`), default parameters | No thread breaks: the highest thread load stays below 100% of the strength | 100% |
 | Curtain: top thread vs weight below | The Curtain through `demo.h`, 10 s; the live Top tension and Weight below metrics | `24 m g` | 5% (as the chain tension check) |
-| Chain scene against the catenary | The Chain scene through `demo.h`, 30 s with the demo's drag (0.8 /s); the live Catenary gap metric | The catenary, as in the headline check | 1% of the span (as the headline check) |
+| Chain test scene against the catenary | The Chain test scene through `demo.h`, 30 s with the demo's drag (0.8 /s); the live Catenary gap metric | The catenary, as in the headline check | 1% of the span (as the headline check) |
 
 Why the catenary is a fair reference for a chain of point masses: with equal masses at the nodes,
 the slope of each segment of the settled chain equals the continuous catenary's slope at the

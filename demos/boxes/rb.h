@@ -44,6 +44,7 @@
 #define RB_MAX_CORRECTION 0.05  /* m: largest position correction per substep  */
 #define RB_SPECULATIVE    0.02  /* m: contacts start this far apart, plus the motion of a substep */
 #define RB_RESTITUTION_THRESHOLD 1.0 /* m/s: slower impacts do not bounce       */
+#define RB_IMPACT_SPEED   1.0   /* m/s: a pair meeting this fast counts in RbWorld.impacts */
 #define RB_SLEEP_LINEAR   0.01  /* m/s                                          */
 #define RB_SLEEP_ANGULAR  0.035 /* rad/s (2 degrees per second)                 */
 #define RB_SLEEP_TIME     0.5   /* s                                            */
@@ -172,6 +173,9 @@ typedef struct RbWorld {
     double    sim_time;
     long      steps;
     double    deepest;      /* deepest overlap any new contact had; reset it at will */
+    uint32_t  impacts;      /* running count, for the user only (the solver never reads
+                               it): pairs whose surfaces met within a substep while closing
+                               at RB_IMPACT_SPEED or faster, once per pair and substep   */
 } RbWorld;
 
 /* An empty world: gravity -9.81, dt 1/60 s, 4 substeps, 8 iterations,

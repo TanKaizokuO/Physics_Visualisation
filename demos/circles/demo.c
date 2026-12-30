@@ -113,7 +113,8 @@ static const char info[] =
     "{\"name\":\"Steps\",\"unit\":\"\"},"
     "{\"name\":\"Hash bits 0-15\",\"unit\":\"hash\"},{\"name\":\"Hash bits 16-31\",\"unit\":\"hash\"},"
     "{\"name\":\"Hash bits 32-47\",\"unit\":\"hash\"},{\"name\":\"Hash bits 48-63\",\"unit\":\"hash\"},"
-    "{\"name\":\"Energy\",\"unit\":\"kJ\"},{\"name\":\"Momentum change\",\"unit\":\"%\"}],"
+    "{\"name\":\"Energy\",\"unit\":\"kJ\"},{\"name\":\"Momentum change\",\"unit\":\"%\"},"
+    "{\"name\":\"Impacts\",\"unit\":\"\"}],"
     /* Charts, in CIRCLES_C_* order. */
     "\"charts\":["
     "{\"title\":\"Energy\",\"x\":\"Time (s)\",\"y\":\"kJ\",\"series\":[\"Kinetic + potential\"]},"
@@ -161,7 +162,17 @@ static struct {
     bool wallHit;             /* Momentum test: a circle has touched the box */
     float energy;             /* kJ, latest sample */
     float momentumChange;     /* %, latest sample */
+    uint32_t impacts;         /* hard impacts since demo_init (count_impacts) */
 } g;
+
+/* The last metric, after the list in circles.h (which test.c shares, so it stays as it is):
+ * Impacts, a running count for the page's optional click sound (web/js/sound.js plays the
+ * rise from one frame to the next). */
+enum { CIRCLES_M_IMPACTS = CIRCLES_METRICS, CIRCLES_METRIC_COUNT };
+
+/* An impact is a contact that took load in a step while its circles closed at this normal
+ * speed or faster. Not below the engine's own PeHit threshold (world.hitSpeed, 1 m/s). */
+#define IMPACT_SPEED 2.0f
 
 /* Frame data: packed floats, only live items (IF-3). Line widths are in metres. */
 #define MAX_WALLS (PE_MAX_SEGMENTS + 4 * PE_MAX_ZONES)
@@ -441,12 +452,22 @@ static void reset_charts(void)
     sample_charts();
 }
 
+/* After a step, from the engine's list of that step's impacts (PeWorld.hit, read only): the
+ * step itself is not touched, so the state and its hash stay exactly the same. The list holds
+ * at most PE_MAX_HITS; a step with more counts that many. */
+static void count_impacts(void)
+{
+    for (int i = 0; i < world.hitCount; i++)
+        if (world.hit[i].speed >= IMPACT_SPEED) g.impacts++;
+}
+
 static void step_once(void *ctx)
 {
     (void)ctx;
     track_before_step(&world); /* TIME-4: frames blend from here to the new state */
     pe_step(&world);
     track_after_step(&world);
+    count_impacts();
     /* The parity hash is taken here, after exactly CIRCLES_PARITY_STEPS steps, so a frame
      * that covers several steps cannot miss it. */
     if (++g.steps == CIRCLES_PARITY_STEPS) g.parityHash = pe_hash(&world);
@@ -500,6 +521,7 @@ int demo_init(uint32_t seed, int scene)
     g.dirty = true;
     g.quiet = 0;
     g.physicsMs = 0;
+    g.impacts = 0;
     reset_charts();
     return 1;
 }
@@ -775,7 +797,7 @@ static bool belts_turning(void)
 const DemoFrame *demo_frame(void)
 {
     DemoFrame *f = &g.frame;
-    f->metric_count = CIRCLES_METRICS;
+    f->metric_count = CIRCLES_METRIC_COUNT;
     f->chart_count = 0;
     if (!g.ready) {
         memset(f->metrics, 0, sizeof f->metrics);
@@ -814,6 +836,9 @@ const DemoFrame *demo_frame(void)
     for (int k = 0; k < 4; k++) f->metrics[CIRCLES_M_HASH0 + k] = (float)((hash >> (16 * k)) & 0xFFFFu);
     f->metrics[CIRCLES_M_ENERGY] = g.energy;
     f->metrics[CIRCLES_M_MOMENTUM] = g.momentumChange;
+    /* Exact as a float up to 2^24, then it starts again from 0, which the page reads as a new
+     * count (one frame without sound). */
+    f->metrics[CIRCLES_M_IMPACTS] = (float)(g.impacts & 0xFFFFFFu);
 
     /* Unchanged once nothing can move: every circle asleep, no pointer down, no belt turning
      * and nothing set (WAT-8 for circles). A few frames more after that, so the picture drawn

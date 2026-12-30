@@ -94,6 +94,13 @@ loads (load over strength). Actions: Reset, Explode.
 Charts: stack height against the start (pyramid, stack), dominoes down, joints holding, the slide
 on the slope against the formula, and total energy (kinetic plus potential) in every scene.
 
+The last metric, **Impacts**, drives the page's optional click sound (`web/js/sound.js`): a running
+count, since the scene was built, of pairs whose surfaces met within a substep while closing at 1 m/s
+or faster (`RB_IMPACT_SPEED`, the speed from which impacts bounce), once per pair and substep. `rb.c`
+counts them in `RbWorld.impacts` while it prepares the contacts; nothing in the step reads the count,
+so the motion is the same with or without it. The scenes start at rest, so the count stays near 0
+until something falls, is thrown or explodes (the untouched domino run counts 35).
+
 ## Tests
 
 `test.c` writes `results/boxes-<build>.json`; the page reads the headline from there, so no number
