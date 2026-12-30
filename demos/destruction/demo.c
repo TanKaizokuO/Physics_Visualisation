@@ -56,7 +56,7 @@ enum { L_CIRCLES, L_BONDS, L_ROPE, L_BALL, L_GHOST, L_GUIDE, L_COUNT };
 enum { M_CIRCLES, M_BONDS, M_BROKEN, M_PHYSICS, M_COUNT };
 
 static const char INFO[] =
-    "{\"abi\":1,\"id\":\"destruction\",\"name\":\"Destruction\","
+    "{\"abi\":2,\"id\":\"destruction\",\"name\":\"Destruction\","
     "\"summary\":\"Walls, towers and a bridge of bonded circles to knock down with a wrecking ball.\","
     "\"hint\":\"Drag to pull the wrecking ball back, then let it go\","
     "\"about\":\"Structures of circles packed in a triangular pattern, every touching pair joined by "
@@ -522,6 +522,7 @@ const DemoFrame *demo_frame(void)
     frame.layer_count = L_COUNT;
 
     frame.metric_count = M_COUNT;
+    frame.chart_count = 0;
     frame.metrics[M_CIRCLES] = (float)world.bodyCount;
     frame.metrics[M_BONDS] = (float)bonds.alive;
     frame.metrics[M_BROKEN] = (float)bonds.broken;

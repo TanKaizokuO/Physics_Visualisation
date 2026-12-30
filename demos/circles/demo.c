@@ -66,7 +66,7 @@ static DemoParam params[CIRCLES_PARAMS] = {
 };
 
 static const char info[] =
-    "{\"abi\":1,\"id\":\"circles\",\"name\":\"Circles\","
+    "{\"abi\":2,\"id\":\"circles\",\"name\":\"Circles\","
     "\"summary\":\"Thousands of circles that pile up, roll, bounce and hang from ropes, solved sixty "
     "times a second.\","
     "\"hint\":\"Drag a circle to throw it\","
@@ -555,6 +555,7 @@ const DemoFrame *demo_frame(void)
 {
     DemoFrame *f = &g.frame;
     f->metric_count = 4;
+    f->chart_count = 0;
     if (!g.ready) {
         memset(f->metrics, 0, sizeof f->metrics);
         f->changed = 1;

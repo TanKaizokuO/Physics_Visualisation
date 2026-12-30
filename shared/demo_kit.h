@@ -1,7 +1,8 @@
 /* demo_kit.h: small helpers every demo adapter uses, so the rules in
  * shared/demo.h are implemented once: the wall clock, the fixed-step loop
- * with a time budget (TIME-1..3), pointer tracking (IF-1) and the parameter
- * table (clamping, finite values, restart parameters).
+ * with a time budget (TIME-1..3), pointer tracking (IF-1), the parameter
+ * table (clamping, finite values, restart parameters), layers, and charts with
+ * rolling traces.
  *
  * Header only. Everything is static, so each demo gets its own copy. */
 #ifndef DEMO_KIT_H
@@ -9,6 +10,7 @@
 
 #include <math.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "demo.h"
 
@@ -222,6 +224,105 @@ static DEMO_KIT_UNUSED void demo_kit_field(DemoLayer *l, int w, int h, const flo
     l->y1 = y1;
     l->vmin = vmin;
     l->vmax = vmax;
+}
+
+/* ---- Charts ------------------------------------------------------------------------
+ * Usage in demo_frame, with a trace filled in demo_advance:
+ *     static float hist[2 * 600];
+ *     static DemoKitTrace front = { hist, 600, 0, DEMO_KIT_TRACE_SCROLL, 1, 0 };
+ *     ...
+ *     f->chart_count = 0;
+ *     DemoChart *c = demo_kit_chart(f, 0, 0.0f, 0.0f, 0.0f, 0.0f); // fit both axes
+ *     demo_kit_chart_series(c, front.xy, front.count);              // measured
+ *     demo_kit_chart_series(c, ref_xy, ref_count);                  // reference
+ * The chart's `info` (here 0) indexes the "charts" list in demo_info. */
+
+/* Adds a line chart to the frame and returns it, or NULL if the frame already
+ * holds DEMO_MAX_CHARTS. Axis ranges as in DemoChart: x1 <= x0 or y1 <= y0
+ * fits that axis to the data. */
+static DEMO_KIT_UNUSED DemoChart *demo_kit_chart(DemoFrame *f, int info, float x0, float y0, float x1, float y1)
+{
+    if (f->chart_count < 0) f->chart_count = 0;
+    if (f->chart_count >= DEMO_MAX_CHARTS) return NULL;
+    DemoChart *c = &f->charts[f->chart_count++];
+    c->kind = DEMO_CHART_LINE;
+    c->info = info;
+    c->series_count = 0;
+    c->x0 = x0;
+    c->y0 = y0;
+    c->x1 = x1;
+    c->y1 = y1;
+    for (int s = 0; s < DEMO_MAX_SERIES; s++) {
+        c->series[s].count = 0;
+        c->series[s].data = NULL;
+    }
+    return c;
+}
+
+/* Adds the next series (x, y, x, y ...) to a chart; returns its index, or -1
+ * if the chart is NULL or full. Series keep their order (0 measured, 1
+ * reference), so an empty measured series still takes slot 0. Counts above
+ * DEMO_MAX_CHART_POINTS keep the latest points. */
+static DEMO_KIT_UNUSED int demo_kit_chart_series(DemoChart *c, const float *xy, int count)
+{
+    if (!c || c->series_count >= DEMO_MAX_SERIES) return -1;
+    DemoSeries *s = &c->series[c->series_count];
+    if (!xy || count < 0) count = 0;
+    if (count > DEMO_MAX_CHART_POINTS) {
+        xy += 2 * (count - DEMO_MAX_CHART_POINTS);
+        count = DEMO_MAX_CHART_POINTS;
+    }
+    s->count = count;
+    s->data = count > 0 ? xy : NULL;
+    return c->series_count++;
+}
+
+/* A rolling series in a static buffer of `cap` points (2 * cap floats).
+ * SCROLL keeps the latest `cap` points, a moving window. THIN keeps the whole
+ * run: when full it drops every other point and from then on records only
+ * every `stride`-th push, doubling the stride each time. */
+enum { DEMO_KIT_TRACE_SCROLL = 0, DEMO_KIT_TRACE_THIN = 1 };
+
+typedef struct DemoKitTrace {
+    float *xy;     /* 2 * cap floats, static storage of the demo              */
+    int    cap;    /* points the buffer holds, 2..DEMO_MAX_CHART_POINTS       */
+    int    count;  /* live points                                             */
+    int    mode;   /* DEMO_KIT_TRACE_SCROLL or DEMO_KIT_TRACE_THIN            */
+    int    stride; /* THIN: record one push in `stride`; start at 1           */
+    int    skip;   /* THIN: pushes since the last one recorded                */
+} DemoKitTrace;
+
+static DEMO_KIT_UNUSED void demo_kit_trace_reset(DemoKitTrace *t)
+{
+    t->count = 0;
+    t->stride = 1;
+    t->skip = 0;
+}
+
+/* Appends (x, y); points that are not finite are ignored. */
+static DEMO_KIT_UNUSED void demo_kit_trace_push(DemoKitTrace *t, float x, float y)
+{
+    if (!t->xy || t->cap < 2 || !isfinite(x) || !isfinite(y)) return;
+    if (t->stride < 1) t->stride = 1;
+    if (t->mode == DEMO_KIT_TRACE_THIN) {
+        if (t->count > 0 && ++t->skip < t->stride) return;
+        t->skip = 0;
+        if (t->count >= t->cap) {
+            int n = 0;
+            for (int i = 0; i < t->count; i += 2, n++) {
+                t->xy[2 * n] = t->xy[2 * i];
+                t->xy[2 * n + 1] = t->xy[2 * i + 1];
+            }
+            t->count = n;
+            t->stride *= 2;
+        }
+    } else if (t->count >= t->cap) {
+        memmove(t->xy, t->xy + 2, (size_t)(t->cap - 1) * 2 * sizeof(float));
+        t->count = t->cap - 1;
+    }
+    t->xy[2 * t->count] = x;
+    t->xy[2 * t->count + 1] = y;
+    t->count++;
 }
 
 #endif /* DEMO_KIT_H */

@@ -6,19 +6,29 @@
  * updating every demo, native/viewer.c and this file in the same change.
  *
  * Layouts (wasm32, little endian, 4-byte fields):
- *   DemoFrame, 480 bytes:  changed 0, layer_count 4, metric_count 8,
- *                          sim_time 12, view[4] 16..31, metrics[8] 32..63,
- *                          layers[8] from 64, 52 bytes each.
+ *   DemoFrame, 692 bytes:  changed 0, layer_count 4, metric_count 8,
+ *                          sim_time 12, view[4] 16..31, metrics[16] 32..95,
+ *                          layers[8] 96..511, 52 bytes each,
+ *                          chart_count 512, charts[4] 516..691, 44 bytes each.
  *   DemoLayer, 52 bytes:   kind 0, count 4, width 8, height 12, palette 16,
  *                          flags 20, data 24 (pointer), x0 28, y0 32, x1 36,
  *                          y1 40, vmin 44, vmax 48.
+ *   DemoChart, 44 bytes:   kind 0, info 4, series_count 8, x0 12, y0 16,
+ *                          x1 20, y1 24, series[2] from 28, 8 bytes each.
+ *   DemoSeries, 8 bytes:   count 0 (points), data 4 (pointer to x, y, x, y ...).
  */
 
 /** Interface version this page understands. demo_abi() must return it. */
-export const DEMO_ABI = 1;
+export const DEMO_ABI = 2;
 
 export const DEMO_MAX_LAYERS = 8;
-export const DEMO_MAX_METRICS = 8;
+export const DEMO_MAX_METRICS = 16;
+export const DEMO_MAX_CHARTS = 4;
+export const DEMO_MAX_SERIES = 2;
+export const DEMO_MAX_CHART_POINTS = 4096;
+
+/* Chart kinds. */
+export const DEMO_CHART_LINE = 1; // points joined in order; series 1 drawn dashed
 
 /* Layer kinds. */
 export const DEMO_POINTS = 1;    // per item: x, y, radius, angle, value, style
@@ -61,9 +71,13 @@ export const DEMO_BUTTON_PRIMARY = 1;
 export const DEMO_BUTTON_SECONDARY = 2;
 
 /* Byte sizes, checked by _Static_assert in demo.h for wasm32. */
-export const FRAME_BYTES = 480;
+export const FRAME_BYTES = 692;
 export const LAYER_BYTES = 52;
-export const FRAME_LAYERS_OFFSET = 64;
+export const FRAME_LAYERS_OFFSET = 96;
+export const FRAME_CHART_COUNT_OFFSET = 512;
+export const FRAME_CHARTS_OFFSET = 516;
+export const CHART_BYTES = 44;
+export const SERIES_BYTES = 8;
 
 /* The same offsets as 32-bit word indices, which is how the views read them.
  * Frame: */
@@ -72,9 +86,13 @@ const F_LAYER_COUNT = 1;   // byte 4
 const F_METRIC_COUNT = 2;  // byte 8
 const F_SIM_TIME = 3;      // byte 12
 const F_VIEW = 4;          // bytes 16..31
-const F_METRICS = 8;       // bytes 32..63
-const F_LAYERS = FRAME_LAYERS_OFFSET >> 2; // 16
+const F_METRICS = 8;       // bytes 32..95
+const F_LAYERS = FRAME_LAYERS_OFFSET >> 2; // 24
 const LAYER_WORDS = LAYER_BYTES >> 2;      // 13
+const F_CHART_COUNT = FRAME_CHART_COUNT_OFFSET >> 2; // 128
+const F_CHARTS = FRAME_CHARTS_OFFSET >> 2;           // 129
+const CHART_WORDS = CHART_BYTES >> 2;                // 11
+const SERIES_WORDS = SERIES_BYTES >> 2;              // 2
 /* Layer: */
 const L_KIND = 0;    // byte 0
 const L_COUNT = 1;   // byte 4
@@ -89,6 +107,18 @@ const L_X1 = 9;      // byte 36
 const L_Y1 = 10;     // byte 40
 const L_VMIN = 11;   // byte 44
 const L_VMAX = 12;   // byte 48
+/* Chart: */
+const C_KIND = 0;         // byte 0
+const C_INFO = 1;         // byte 4
+const C_SERIES_COUNT = 2; // byte 8
+const C_X0 = 3;           // byte 12
+const C_Y0 = 4;           // byte 16
+const C_X1 = 5;           // byte 20
+const C_Y1 = 6;           // byte 24
+const C_SERIES = 7;       // bytes 28..43
+/* Series: */
+const S_COUNT = 0;        // byte 0
+const S_DATA = 1;         // byte 4
 
 /**
  * One layer as the page sees it. `offset` is the index of the layer's first
@@ -112,6 +142,27 @@ const L_VMAX = 12;   // byte 48
  */
 
 /**
+ * One series of a chart. Point i is (f32[offset + 2*i], f32[offset + 2*i + 1]).
+ * @typedef {object} SeriesView
+ * @property {number} count   points; 0 if empty or the pointer is bad
+ * @property {number} offset  float index of the first x in `f32`
+ */
+
+/**
+ * One chart. Title, axis labels and series names are in the demo's info:
+ * info.charts[chart.info] (format in shared/demo.h).
+ * @typedef {object} ChartView
+ * @property {number} kind         DEMO_CHART_LINE; 0 = unused
+ * @property {number} info         index into the info's "charts"
+ * @property {number} seriesCount  0..DEMO_MAX_SERIES
+ * @property {number} x0  axis ranges; x1 <= x0 (or y1 <= y0) means fit the data
+ * @property {number} y0
+ * @property {number} x1
+ * @property {number} y1
+ * @property {SeriesView[]} series  DEMO_MAX_SERIES objects (reused)
+ */
+
+/**
  * @typedef {object} FrameView
  * @property {boolean} changed
  * @property {number} layerCount
@@ -120,6 +171,8 @@ const L_VMAX = 12;   // byte 48
  * @property {Float32Array} view     x0, y0, x1, y1 (a reused 4-float array)
  * @property {Float32Array} metrics  DEMO_MAX_METRICS floats (reused)
  * @property {LayerView[]} layers    DEMO_MAX_LAYERS objects (reused)
+ * @property {number} chartCount
+ * @property {ChartView[]} charts    DEMO_MAX_CHARTS objects (reused)
  * @property {Float32Array} f32      the whole wasm memory as floats
  */
 
@@ -157,6 +210,8 @@ export class FrameReader {
             view: new Float32Array(4),
             metrics: new Float32Array(DEMO_MAX_METRICS),
             layers: [],
+            chartCount: 0,
+            charts: [],
             f32: this.f32,
         };
         for (let i = 0; i < DEMO_MAX_LAYERS; i++) {
@@ -164,6 +219,11 @@ export class FrameReader {
                 kind: 0, count: 0, width: 0, height: 0, palette: 0, flags: 0,
                 offset: 0, floats: 0, x0: 0, y0: 0, x1: 0, y1: 0, vmin: 0, vmax: 1,
             });
+        }
+        for (let i = 0; i < DEMO_MAX_CHARTS; i++) {
+            const series = [];
+            for (let k = 0; k < DEMO_MAX_SERIES; k++) series.push({ count: 0, offset: 0 });
+            this.frame.charts.push({ kind: 0, info: 0, seriesCount: 0, x0: 0, y0: 0, x1: 0, y1: 0, series });
         }
     }
 
@@ -210,6 +270,32 @@ export class FrameReader {
             if (L.floats === 0 || L.offset === 0 || L.offset + L.floats > limit) {
                 L.count = 0;
                 L.floats = 0;
+            }
+        }
+
+        fr.chartCount = clampInt(i32[b + F_CHART_COUNT], 0, DEMO_MAX_CHARTS);
+        for (let i = 0; i < DEMO_MAX_CHARTS; i++) {
+            const C = fr.charts[i];
+            const c = b + F_CHARTS + i * CHART_WORDS;
+            if (i >= fr.chartCount) { C.kind = 0; C.seriesCount = 0; continue; }
+            C.kind = i32[c + C_KIND];
+            C.info = i32[c + C_INFO];
+            C.seriesCount = clampInt(i32[c + C_SERIES_COUNT], 0, DEMO_MAX_SERIES);
+            C.x0 = f32[c + C_X0];
+            C.y0 = f32[c + C_Y0];
+            C.x1 = f32[c + C_X1];
+            C.y1 = f32[c + C_Y1];
+            for (let k = 0; k < DEMO_MAX_SERIES; k++) {
+                const S = C.series[k];
+                const s = c + C_SERIES + k * SERIES_WORDS;
+                if (k >= C.seriesCount) { S.count = 0; S.offset = 0; continue; }
+                S.count = clampInt(i32[s + S_COUNT], 0, DEMO_MAX_CHART_POINTS);
+                S.offset = (i32[s + S_DATA] >>> 0) >>> 2;
+                // As with layers: a bad pointer or count makes the series empty.
+                if (S.count === 0 || S.offset === 0 || S.offset + 2 * S.count > limit) {
+                    S.count = 0;
+                    S.offset = 0;
+                }
             }
         }
         return fr;

@@ -12,7 +12,12 @@
  *   - thousands of frames of seeded random pointer input, parameter changes
  *     and actions, in every scene with every tool;
  *   - every frame: finite floats, valid kinds, palettes, flags and styles,
- *     sane counts, field sizes, data pointers, at most 8 layers;
+ *     sane counts, field sizes, data pointers, at most 8 layers; charts
+ *     (version 2): at most 4, known kind, an index into the info's "charts",
+ *     at most 2 series and no more than the info names, finite points;
+ *     hash metrics whole numbers 0..65535;
+ *   - the info's optional version 2 keys (charts, equations, overlays,
+ *     autoplay), and the autoplay keyframes played through demo_pointer;
  *   - natively, no allocation after demo_init (MEM-2): the Makefile links
  *     with -Wl,--wrap=malloc,... and the wrappers below count the calls.
  *
@@ -369,6 +374,68 @@ static void check_items(const DemoLayer *l, int li, const char *where)
     }
 }
 
+/* Charts (version 2): counts within bounds, a known kind, an index into the
+ * info's "charts", at most as many series as that chart names, finite points. */
+static void check_charts(const DemoFrame *f, const char *where)
+{
+    if (f->chart_count < 0 || f->chart_count > DEMO_MAX_CHARTS) {
+        frame_fail(where, "chart_count %d is outside 0..%d", (int)f->chart_count, DEMO_MAX_CHARTS);
+        return;
+    }
+    for (int ci = 0; ci < f->chart_count; ci++) {
+        const DemoChart *c = &f->charts[ci];
+        if (c->kind == 0) {
+            if (c->series_count != 0)
+                frame_fail(where, "chart %d is unused (kind 0) but has series_count %d", ci, (int)c->series_count);
+            continue;
+        }
+        if (c->kind != DEMO_CHART_LINE) {
+            frame_fail(where, "chart %d has unknown kind %d", ci, (int)c->kind);
+            continue;
+        }
+        if (c->info < 0 || c->info >= g_info.chart_count) {
+            frame_fail(where, "chart %d: info %d is not an index into demo_info \"charts\" (%d listed)", ci,
+                       (int)c->info, g_info.chart_count);
+            continue;
+        }
+        if (c->series_count < 0 || c->series_count > DEMO_MAX_SERIES) {
+            frame_fail(where, "chart %d: series_count %d is outside 0..%d", ci, (int)c->series_count, DEMO_MAX_SERIES);
+            continue;
+        }
+        const InfoChart *ic = &g_info.charts[c->info];
+        if (c->series_count > ic->series_count)
+            frame_fail(where, "chart %d (\"%s\"): %d series, but demo_info names %d", ci, ic->title,
+                       (int)c->series_count, ic->series_count);
+        if (!isfinite(c->x0) || !isfinite(c->y0) || !isfinite(c->x1) || !isfinite(c->y1))
+            frame_fail(where, "chart %d (\"%s\"): axis range (%g, %g)-(%g, %g) is not finite", ci, ic->title, c->x0,
+                       c->y0, c->x1, c->y1);
+        for (int si = 0; si < c->series_count; si++) {
+            const DemoSeries *sr = &c->series[si];
+            if (sr->count < 0 || sr->count > DEMO_MAX_CHART_POINTS) {
+                frame_fail(where, "chart %d series %d: count %d is outside 0..%d", ci, si, (int)sr->count,
+                           DEMO_MAX_CHART_POINTS);
+                continue;
+            }
+            if (sr->count == 0) continue;
+            if (!sr->data) {
+                frame_fail(where, "chart %d series %d has %d points but data is NULL", ci, si, (int)sr->count);
+                continue;
+            }
+            if ((uintptr_t)sr->data % 4 != 0) {
+                frame_fail(where, "chart %d series %d data is not 4-byte aligned", ci, si);
+                continue;
+            }
+            for (long k = 0; k < 2L * sr->count; k++) {
+                if (!isfinite(sr->data[k])) {
+                    frame_fail(where, "chart %d (\"%s\") series %d point %ld %c is %g", ci, ic->title, si, k / 2,
+                               k % 2 ? 'y' : 'x', sr->data[k]);
+                    break;
+                }
+            }
+        }
+    }
+}
+
 /* Returns the number of problems in frame f. */
 static int check_frame(const DemoFrame *f, const char *where)
 {
@@ -394,8 +461,14 @@ static int check_frame(const DemoFrame *f, const char *where)
         frame_fail(where, "view (%g, %g)-(%g, %g) needs x1 > x0 and y1 > y0", f->view[0], f->view[1], f->view[2],
                    f->view[3]);
     int mc = f->metric_count < 0 ? 0 : f->metric_count > DEMO_MAX_METRICS ? DEMO_MAX_METRICS : f->metric_count;
-    for (int i = 0; i < mc; i++)
+    for (int i = 0; i < mc; i++) {
         if (!isfinite(f->metrics[i])) frame_fail(where, "metric %d is %g", i, f->metrics[i]);
+        else if (i < g_info.metric_count && g_info.metrics[i].hash &&
+                 !(f->metrics[i] >= 0.0f && f->metrics[i] <= 65535.0f && f->metrics[i] == floorf(f->metrics[i])))
+            frame_fail(where, "metric %d \"%s\" (unit \"hash\") is %g, not a whole number 0..65535", i,
+                       g_info.metrics[i].name, f->metrics[i]);
+    }
+    check_charts(f, where);
 
     int lc = f->layer_count < 0 ? 0 : f->layer_count > DEMO_MAX_LAYERS ? DEMO_MAX_LAYERS : f->layer_count;
     for (int li = 0; li < lc; li++) {
@@ -483,6 +556,25 @@ static uint64_t frame_hash(const DemoFrame *f)
         long limit = l->kind == DEMO_FIELD ? MAX_CELLS : MAX_ITEMS;
         if (l->data && l->count > 0 && l->count <= limit)
             h = fnv(h, l->data, (size_t)l->count * (size_t)floats_per_item(l->kind) * sizeof(float));
+    }
+    h = fnv(h, &f->chart_count, sizeof f->chart_count);
+    int cc = f->chart_count < 0 ? 0 : f->chart_count > DEMO_MAX_CHARTS ? DEMO_MAX_CHARTS : f->chart_count;
+    for (int i = 0; i < cc; i++) {
+        const DemoChart *c = &f->charts[i];
+        h = fnv(h, &c->kind, sizeof c->kind);
+        h = fnv(h, &c->info, sizeof c->info);
+        h = fnv(h, &c->series_count, sizeof c->series_count);
+        h = fnv(h, &c->x0, sizeof c->x0);
+        h = fnv(h, &c->y0, sizeof c->y0);
+        h = fnv(h, &c->x1, sizeof c->x1);
+        h = fnv(h, &c->y1, sizeof c->y1);
+        int sc = c->series_count < 0 ? 0 : c->series_count > DEMO_MAX_SERIES ? DEMO_MAX_SERIES : c->series_count;
+        for (int k = 0; k < sc; k++) {
+            const DemoSeries *sr = &c->series[k];
+            h = fnv(h, &sr->count, sizeof sr->count);
+            if (sr->data && sr->count > 0 && sr->count <= DEMO_MAX_CHART_POINTS)
+                h = fnv(h, sr->data, (size_t)sr->count * 2u * sizeof(float));
+        }
     }
     return h;
 }
@@ -642,6 +734,10 @@ static void phase_info(void)
     if (!s2 || strcmp(s, s2) != 0) fail("demo_info() returned different text on a second call");
     note("info: \"%s\" (%s): %d scenes, %d params, %d tools, %d actions, %d metrics", g_info.name, g_info.id,
          g_info.scene_count, g_info.param_count, g_info.tool_count, g_info.action_count, g_info.metric_count);
+    int overlays = 0;
+    for (int i = 0; i < g_info.param_count; i++) overlays += g_info.params[i].overlay;
+    note("info (version 2): %d charts, %d equations, %d overlays, autoplay %s (%d keys)", g_info.chart_count,
+         g_info.equation_count, overlays, g_info.has_autoplay ? "yes" : "no", g_info.key_count);
 }
 
 static void phase_params_before_init(void)
@@ -916,6 +1012,60 @@ static void phase_random(void)
     note("random input: %ld frames in all", total);
 }
 
+/* The autoplay keyframes (version 2) played as the page plays them: in the
+ * first scene with default parameters, 60 events a second, x and y linear
+ * between keys, the buttons of the key before, nothing held before the first
+ * key, released at loop_s. Two loops, every frame checked. */
+static void autoplay_at(double t, float *x, float *y, int *b)
+{
+    const InfoKey *k = g_info.keys;
+    int n = g_info.key_count, i = 0;
+    if (t < k[0].t) {
+        *x = (float)k[0].x;
+        *y = (float)k[0].y;
+        *b = DEMO_BUTTON_NONE;
+        return;
+    }
+    while (i + 1 < n && k[i + 1].t <= t) i++;
+    double a = 0.0;
+    if (i + 1 < n && k[i + 1].t > k[i].t) a = (t - k[i].t) / (k[i + 1].t - k[i].t);
+    const InfoKey *nx = i + 1 < n ? &k[i + 1] : &k[i];
+    *x = (float)(k[i].x + (nx->x - k[i].x) * a);
+    *y = (float)(k[i].y + (nx->y - k[i].y) * a);
+    *b = k[i].b;
+}
+
+static void phase_autoplay(void)
+{
+    if (!g_info.has_autoplay) return;
+    const char *where = "autoplay";
+    frame_printed = 0;
+    restore_defaults();
+    int r = t_init(g_seed, g_info.scenes[0].id);
+    CHECK(r == 1, "%s: demo_init returned %d", where, r);
+    int frames = (int)ceil(g_info.autoplay_loop * 60.0);
+    if (frames > 60 * 120) frames = 60 * 120; /* loops longer than two minutes: test the first two */
+    int bad = 0;
+    for (int loop = 0; loop < 2 && bad <= 3; loop++) {
+        for (int k = 0; k <= frames && bad <= 3; k++) {
+            float x, y;
+            int b;
+            autoplay_at((double)k / 60.0, &x, &y, &b);
+            if (k == frames) b = DEMO_BUTTON_NONE; /* released at loop_s */
+            t_pointer(0, x, y, b);
+            float adv = t_advance(1.0f / 60.0f, 0.0f);
+            if (!isfinite(adv) || adv < 0.0f || adv > ADVANCE_SANE_MAX) {
+                fail("%s: demo_advance(1/60, 0) returned %g", where, adv);
+                bad++;
+            }
+            if (check_frame(t_frame(), where)) bad++;
+        }
+    }
+    alloc_check(where);
+    note("autoplay: %d keys over %.2f s, two loops in scene \"%s\"", g_info.key_count, g_info.autoplay_loop,
+         scene_name(0));
+}
+
 /* ---- Main ---------------------------------------------------------------------------- */
 
 static char g_info_copy[1 << 16];
@@ -953,6 +1103,7 @@ int main(int argc, char **argv)
         phase_params_after_init();
         phase_actions();
         phase_random();
+        phase_autoplay();
         const char *s3 = t_info();
         g_checks++;
         if (copied >= 0 && (size_t)copied < sizeof g_info_copy && (!s3 || strcmp(s3, g_info_copy) != 0))

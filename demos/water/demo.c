@@ -91,7 +91,7 @@ static DemoParam params[WATER_PARAMS] = {
 
 /* The viscosity default (0.03) is the engine's ALPHA0. */
 static const char info_json[] =
-    "{\"abi\":1,"
+    "{\"abi\":2,"
     "\"id\":\"water\","
     "\"name\":\"Water\","
     "\"summary\":\"Thousands of particles that splash, slosh and settle like water in a tank.\","
@@ -568,6 +568,7 @@ const DemoFrame *demo_frame(void)
     fr->view[2] = TANK_W;
     fr->view[3] = TANK_H;
     fr->metric_count = WATER_METRICS;
+    fr->chart_count = 0;
     fr->sim_time = (float)g.clock.sim_time;
     if (!g.ready) {
         fr->changed = 1;

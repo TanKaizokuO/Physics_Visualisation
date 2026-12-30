@@ -11,9 +11,14 @@
  * the water demo's "Water" look, whose points are packed at the blob radius,
  * water points are shrunk to the native dot radius (DOT_PER_BLOB).
  *
+ * Charts (interface version 2) are small inset plots stacked in the lower
+ * right corner: title, axis labels and series names from the info's "charts",
+ * series 0 solid, series 1 dashed, axes fitted to the data unless the frame
+ * gives a range.
+ *
  * Keys: Space pause, R reset, 1-9 scenes, Tab / Shift+Tab tools, F1-F8
  * actions, "." one step while paused, Up/Down pick a parameter, Left/Right
- * change it by its step (Shift: 10 steps), H hides the text.
+ * change it by its step (Shift: 10 steps), H hides the text and the charts.
  *
  * Usage: <build> [--scene INDEX] [--seed N] [--paused] [--shot FILE FRAMES [--drag]]
  *
@@ -454,6 +459,148 @@ static void draw_frame(const DemoFrame *f, const ViewXf *t)
     }
 }
 
+/* ---- Charts (version 2) ------------------------------------------------------------ */
+
+#define CHART_W     320
+#define CHART_H     160
+#define CHART_GAP   8
+#define CHART_FONT  14
+
+/* The range of one axis (0 = x, 1 = y): the frame's, or fitted to the data. */
+static void chart_range(const DemoChart *c, int axis, float *lo, float *hi)
+{
+    float a = axis ? c->y0 : c->x0, b = axis ? c->y1 : c->x1;
+    if (isfinite(a) && isfinite(b) && b > a) {
+        *lo = a;
+        *hi = b;
+        return;
+    }
+    float mn = INFINITY, mx = -INFINITY;
+    int sc = c->series_count < 0 ? 0 : c->series_count > DEMO_MAX_SERIES ? DEMO_MAX_SERIES : c->series_count;
+    for (int s = 0; s < sc; s++) {
+        const DemoSeries *sr = &c->series[s];
+        if (!sr->data || sr->count <= 0 || sr->count > DEMO_MAX_CHART_POINTS) continue;
+        for (int i = 0; i < sr->count; i++) {
+            float v = sr->data[2 * i + axis];
+            if (!isfinite(v)) continue;
+            if (v < mn) mn = v;
+            if (v > mx) mx = v;
+        }
+    }
+    if (!(mn <= mx)) {
+        mn = 0.0f;
+        mx = 1.0f;
+    }
+    float pad = fmaxf(fabsf(mn), fabsf(mx)) * 0.05f;
+    if (!(pad > 0.0f)) pad = 0.5f;
+    if (mx - mn <= pad * 1e-3f) { /* flat data: centre it */
+        mn -= pad;
+        mx += pad;
+    } else if (axis == 1) { /* a little headroom above and below */
+        float span = mx - mn;
+        mn -= span * 0.05f;
+        mx += span * 0.05f;
+    }
+    *lo = mn;
+    *hi = mx;
+}
+
+/* One segment of a dashed polyline; `phase` carries the pattern on. */
+static void dashed_step(Vector2 a, Vector2 b, float *phase, float width, Color c)
+{
+    const float on = 6.0f, period = 10.0f;
+    float dx = b.x - a.x, dy = b.y - a.y;
+    float len = sqrtf(dx * dx + dy * dy);
+    if (!(len > 1e-4f)) return;
+    float s = 0.0f;
+    while (s < len) {
+        float ph = fmodf(*phase + s, period);
+        float e = s + (ph < on ? on - ph : period - ph);
+        if (!(e > s + 1e-3f)) e = s + 0.5f;
+        if (e > len) e = len;
+        if (ph < on)
+            DrawLineEx((Vector2){ a.x + dx * s / len, a.y + dy * s / len },
+                       (Vector2){ a.x + dx * e / len, a.y + dy * e / len }, width, c);
+        s = e;
+    }
+    *phase = fmodf(*phase + len, period);
+}
+
+static void draw_chart(const DemoChart *c, const InfoChart *ic, int x, int y)
+{
+    static const Color series_color[DEMO_MAX_SERIES] = { { 102, 191, 255, 255 }, { 255, 170, 70, 255 } };
+    char text[96];
+    DrawRectangle(x, y, CHART_W, CHART_H, Fade(BLACK, 0.62f));
+    DrawText(ic->title, x + 8, y + 5, CHART_FONT + 2, RAYWHITE);
+
+    /* Plot area, with room for numbers on the left and labels below. */
+    const int px = x + 58, py = y + 28, pw = CHART_W - 58 - 10, ph = CHART_H - 28 - 34;
+    float x0, x1, y0, y1;
+    chart_range(c, 0, &x0, &x1);
+    chart_range(c, 1, &y0, &y1);
+    DrawRectangleLines(px, py, pw, ph, Fade(LIGHTGRAY, 0.5f));
+    snprintf(text, sizeof text, "%.4g", (double)y1);
+    DrawText(text, px - 6 - MeasureText(text, CHART_FONT - 2), py, CHART_FONT - 2, LIGHTGRAY);
+    snprintf(text, sizeof text, "%.4g", (double)y0);
+    DrawText(text, px - 6 - MeasureText(text, CHART_FONT - 2), py + ph - (CHART_FONT - 2), CHART_FONT - 2, LIGHTGRAY);
+    snprintf(text, sizeof text, "%.4g", (double)x0);
+    DrawText(text, px, py + ph + 3, CHART_FONT - 2, LIGHTGRAY);
+    snprintf(text, sizeof text, "%.4g", (double)x1);
+    DrawText(text, px + pw - MeasureText(text, CHART_FONT - 2), py + ph + 3, CHART_FONT - 2, LIGHTGRAY);
+    if (ic->x[0]) DrawText(ic->x, px + (pw - MeasureText(ic->x, CHART_FONT - 2)) / 2, py + ph + 3, CHART_FONT - 2, GRAY);
+    if (ic->y[0]) DrawText(ic->y, x + CHART_W - 10 - MeasureText(ic->y, CHART_FONT - 2), y + 7, CHART_FONT - 2, GRAY);
+
+    /* Legend under the axis: one swatch and name per series. */
+    int sc = c->series_count < 0 ? 0 : c->series_count > DEMO_MAX_SERIES ? DEMO_MAX_SERIES : c->series_count;
+    int lx = px;
+    for (int s = 0; s < sc && s < ic->series_count; s++) {
+        int ly = y + CHART_H - 13;
+        DrawRectangle(lx, ly + 4, 12, 3, series_color[s]);
+        DrawText(ic->series[s], lx + 16, ly, CHART_FONT - 3, LIGHTGRAY);
+        lx += 16 + MeasureText(ic->series[s], CHART_FONT - 3) + 14;
+    }
+
+    float sx = (float)pw / (x1 - x0), sy = (float)ph / (y1 - y0);
+    if (!isfinite(sx) || !isfinite(sy)) return;
+    BeginScissorMode(px, py, pw, ph);
+    for (int s = 0; s < sc; s++) {
+        const DemoSeries *sr = &c->series[s];
+        if (!sr->data || sr->count <= 0 || sr->count > DEMO_MAX_CHART_POINTS) continue;
+        float phase = 0.0f;
+        Vector2 prev = { 0.0f, 0.0f };
+        int have = 0;
+        for (int i = 0; i < sr->count; i++) {
+            float vx = sr->data[2 * i], vy = sr->data[2 * i + 1];
+            if (!isfinite(vx) || !isfinite(vy)) {
+                have = 0;
+                continue;
+            }
+            Vector2 p = { (float)px + (vx - x0) * sx, (float)(py + ph) - (vy - y0) * sy };
+            if (sr->count == 1) DrawCircleV(p, 2.5f, series_color[s]);
+            if (have) {
+                if (s == 1) dashed_step(prev, p, &phase, 2.0f, series_color[s]);
+                else DrawLineEx(prev, p, 2.0f, series_color[s]);
+            }
+            prev = p;
+            have = 1;
+        }
+    }
+    EndScissorMode();
+}
+
+/* Stacked from the lower right corner upwards. */
+static void draw_charts(const DemoFrame *f, int sw, int sh)
+{
+    int cc = f->chart_count < 0 ? 0 : f->chart_count > DEMO_MAX_CHARTS ? DEMO_MAX_CHARTS : f->chart_count;
+    int y = sh - 10 - CHART_H;
+    for (int i = 0; i < cc; i++) {
+        const DemoChart *c = &f->charts[i];
+        if (c->kind != DEMO_CHART_LINE || c->info < 0 || c->info >= g_info.chart_count) continue;
+        draw_chart(c, &g_info.charts[c->info], sw - 10 - CHART_W, y);
+        y -= CHART_H + CHART_GAP;
+    }
+}
+
 /* ---- Controls ------------------------------------------------------------------- */
 
 static void load_scene(int index)
@@ -578,9 +725,25 @@ static void draw_text_panel(const DemoFrame *f)
     }
     if (f) {
         int mc = f->metric_count < 0 ? 0 : f->metric_count > g_info.metric_count ? g_info.metric_count : f->metric_count;
+        /* Hash metrics (unit "hash", shared/demo.h) are 16-bit pieces of one
+         * integer, least significant first: shown joined, in hex. */
+        unsigned long long hash = 0;
+        int pieces = 0;
         for (int i = 0; i < mc; i++) {
+            if (g_info.metrics[i].hash) {
+                float v = f->metrics[i];
+                unsigned piece = v >= 0.0f && v <= 65535.0f ? (unsigned)v : 0u;
+                if (pieces < 4) hash |= (unsigned long long)piece << (16 * pieces);
+                pieces++;
+                continue;
+            }
             snprintf(line, sizeof line, "  %s: %.4g %s", g_info.metrics[i].name, (double)f->metrics[i],
                      g_info.metrics[i].unit);
+            DrawText(line, x, y, FONT, SKYBLUE);
+            y += LINE;
+        }
+        if (pieces) {
+            snprintf(line, sizeof line, "  State hash: %0*llx", (pieces > 4 ? 4 : pieces) * 4, hash);
             DrawText(line, x, y, FONT, SKYBLUE);
             y += LINE;
         }
@@ -735,7 +898,10 @@ int main(int argc, char **argv)
             draw_frame(f, &t);
             EndScissorMode();
         }
-        if (!g_hide_text) draw_text_panel(f);
+        if (!g_hide_text) {
+            draw_text_panel(f);
+            if (f) draw_charts(f, cw, ch);
+        }
         if (fixed_size) {
             EndTextureMode();
             /* Show the image in the window too, scaled to fit (render textures are upside down). */

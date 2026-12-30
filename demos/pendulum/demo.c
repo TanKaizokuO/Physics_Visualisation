@@ -67,7 +67,7 @@ static DemoParam params[P_COUNT] = {
 };
 
 static const char INFO[] =
-    "{\"abi\":1,\"id\":\"pendulum\",\"name\":\"Pendulums\","
+    "{\"abi\":2,\"id\":\"pendulum\",\"name\":\"Pendulums\","
     "\"summary\":\"A double pendulum drawing a glowing trail, and hundreds of copies that start "
     "together and then scatter.\","
     "\"hint\":\"Drag a bob to choose where it starts\","
@@ -490,6 +490,7 @@ const DemoFrame *demo_frame(void)
 {
     DemoFrame *f = &g.frame;
     f->metric_count = M_COUNT;
+    f->chart_count = 0;
     if (g.scene < 0) { /* before demo_init: an empty picture of the default view */
         f->changed = 0;
         f->layer_count = 0;

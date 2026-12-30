@@ -72,7 +72,7 @@ enum { M_THREADS, M_TORN, M_PEAK, M_PHYSICS, M_COUNT };
 #define MAX_FIXTURES 4
 
 static const char INFO[] =
-    "{\"abi\":1,\"id\":\"cloth\",\"name\":\"Tearing cloth\","
+    "{\"abi\":2,\"id\":\"cloth\",\"name\":\"Tearing cloth\","
     "\"summary\":\"A sheet of threads to pull, cut and tear, with circles to throw at it.\","
     "\"hint\":\"Drag the cloth to pull it; yank hard to tear it\","
     "\"about\":\"A sheet of 40 by 25 nodes joined by threads, solved with XPBD (extended "
@@ -531,6 +531,7 @@ const DemoFrame *demo_frame(void)
     frame.layer_count = L_COUNT;
 
     frame.metric_count = M_COUNT;
+    frame.chart_count = 0;
     frame.metrics[M_THREADS] = (float)c->threadsAlive;
     frame.metrics[M_TORN] = (float)c->threadsBroken;
     frame.metrics[M_PEAK] = 100.0f * c->peakRatio;

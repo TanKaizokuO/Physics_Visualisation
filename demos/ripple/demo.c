@@ -60,7 +60,7 @@ static DemoParam params[P_COUNT] = {
 };
 
 static const char INFO[] =
-    "{\"abi\":1,\"id\":\"ripple\",\"name\":\"Ripple tank\","
+    "{\"abi\":2,\"id\":\"ripple\",\"name\":\"Ripple tank\","
     "\"summary\":\"Waves on a grid that spread from drops and sources, pass through slits and "
     "interfere.\","
     "\"hint\":\"Tap the water to make a drop\","
@@ -346,6 +346,7 @@ const DemoFrame *demo_frame(void)
 {
     DemoFrame *f = &g.frame;
     f->metric_count = M_COUNT;
+    f->chart_count = 0;
     f->view[0] = (float)RIPPLE_BAND;
     f->view[1] = (float)RIPPLE_BAND;
     f->view[2] = (float)(NX - RIPPLE_BAND);

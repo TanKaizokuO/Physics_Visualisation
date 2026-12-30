@@ -67,7 +67,7 @@ enum { M_SEGMENTS, M_TRACE_MS, M_INDEX, M_CRITICAL, M_COUNT };
 enum { GRAB_NONE, GRAB_LIGHT, GRAB_BODY, GRAB_AIM };
 
 static const char INFO[] =
-    "{\"abi\":1,\"id\":\"optics\",\"name\":\"Optics\","
+    "{\"abi\":2,\"id\":\"optics\",\"name\":\"Optics\","
     "\"summary\":\"Light bends and splits into colours as it passes through prisms, lenses and "
     "glass blocks.\","
     "\"hint\":\"Drag the light or the glass. Choose Rotate to turn them.\","
@@ -596,6 +596,7 @@ const DemoFrame *demo_frame(void)
     f->view[2] = (float)WORLD_W;
     f->view[3] = (float)WORLD_H;
     f->metric_count = M_COUNT; /* always matches the "metrics" list */
+    f->chart_count = 0;
     if (!g.ready) {
         f->changed = 0;
         f->layer_count = 0;
