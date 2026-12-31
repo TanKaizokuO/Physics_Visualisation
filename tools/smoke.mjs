@@ -169,6 +169,10 @@ function imageStats(img) {
     };
 }
 
+/** How long a newly picked scene has to show something. The 500 pendulums take
+ *  about 6 s of simulated time to fan out, which SwiftShader runs slowly. */
+const SCENE_FILL_MS = 90000;
+
 /** A canvas showing only one colour (or nearly so) is blank. */
 function isBlank(stats) {
     return stats.colours < 3 || stats.dominant > 0.995;
@@ -681,9 +685,14 @@ async function runCase(cdp, baseUrl, tc, vp) {
                     const h = document.getElementById('hint');
                     return (h.classList.contains('is-hidden') ? '(hidden) ' : '') + h.textContent;
                 })()`);
-                const png = await page.screenshot(clip);
-                const st = imageStats(decodePng(png));
-                if (isBlank(st)) result.failures.push(`blank canvas in scene "${s.name}"`);
+                // A scene may open with very little to see (500 pendulums on top
+                // of each other), so give it time before calling it blank.
+                let png = await page.screenshot(clip);
+                for (const end = Date.now() + SCENE_FILL_MS; isBlank(imageStats(decodePng(png))) && Date.now() < end;) {
+                    await delay(500);
+                    png = await page.screenshot(clip);
+                }
+                if (isBlank(imageStats(decodePng(png)))) result.failures.push(`blank canvas in scene "${s.name}"`);
                 await save(`-scene${s.value}`, png);
                 await page.mouseDrag(x0, yMid, x1, yMid, 8);
                 await delay(200);

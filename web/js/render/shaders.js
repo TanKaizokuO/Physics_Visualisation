@@ -189,7 +189,10 @@ void main() {
     float e = v_edge;
     // Coverage falls from 1 to 0 across one device pixel centred on the rim.
     float cover = clamp((1.0 - d) / e + 0.5, 0.0, 1.0);
-    vec3 col = palette(u_palette, v_value);
+    // Ghost copies stack, the last on top: keep a spectrum away from its ends,
+    // which are near black on the stage.
+    float t = v_style == STYLE_GHOST && u_palette == PAL_SPECTRUM ? 0.15 + 0.5 * v_value : v_value;
+    vec3 col = palette(u_palette, t);
     if ((u_flags & FLAG_RING) != 0) {
         vec2 dir = vec2(cos(v_angle), sin(v_angle));
         float t = clamp(dot(v_local, dir), 0.0, 1.0);
@@ -272,7 +275,10 @@ void main() {
         float period = max(9.0, 6.0 * v_halfpx);
         if (fract(v_px.x / period) > 0.58) cover = 0.0;
     }
-    vec3 col = palette(u_palette, v_value);
+    // Ghost copies stack, the last on top: keep a spectrum away from its ends,
+    // which are near black on the stage.
+    float t = v_style == STYLE_GHOST && u_palette == PAL_SPECTRUM ? 0.15 + 0.5 * v_value : v_value;
+    vec3 col = palette(u_palette, t);
     float a = cover * applyStyle(v_style, col);
     if (v_style == STYLE_SELECTED) col = mix(col, vec3(1.0), 0.55);
     if (a <= 0.0) discard;

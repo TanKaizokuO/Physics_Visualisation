@@ -634,7 +634,12 @@ export async function renderResult(els, entry, variantId, signal) {
     const el = els.result;
     el.replaceChildren(h('p', { class: 'result-kicker' }, 'Headline result'),
         h('p', { class: 'result-wait' }, 'Loading the measured result…'));
-    els.readout.replaceChildren(h('span', { class: 'led-what' }, 'Loading the measured result…'));
+    // Another level of the same demo keeps its readout until the new one is
+    // here, so nothing below it moves.
+    if (els.readout.dataset.demo !== entry.id) {
+        els.readout.dataset.demo = entry.id;
+        els.readout.replaceChildren(h('span', { class: 'led-what' }, 'Loading the measured result…'));
+    }
     els.checksFold.hidden = true;
     els.checks.replaceChildren();
     let headline = null;

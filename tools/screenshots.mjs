@@ -99,10 +99,9 @@ const FRAMES = 60;
 const FRAMES_FOR = { circles: 150, 'circles-small': 150, destruction: 150 };
 
 /**
- * A wide, short laptop window: the stage is then as tall as its cap (80vh) for every world
- * shape up to the widest the page allows (2.4:1), so its size never depends on the demo.
- * (Where it does, the page can keep the previous stage height for a while after a held
- * demo loads, and captures come out drawn for the wrong size.)
+ * A wide, short laptop window: the stage's height is then its cap (360px) for every world shape
+ * up to the widest the page allows (2.4:1), and its width that height times the world's aspect.
+ * The harness waits for the canvas size to settle before it steps.
  */
 const VIEWPORT = { name: 'laptop', width: 1440, height: 500, dpr: 1, mobile: false, touch: false };
 /** More cases: extra share-link settings. The circles' small world (World = 1) is the phones' scene. */

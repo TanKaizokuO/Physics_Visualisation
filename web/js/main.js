@@ -43,6 +43,7 @@ import { buildLanding } from './landing.js';
 const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
 const els = {
+    bench: /** @type {HTMLElement} */ ($('stage').parentElement),
     stage: $('stage'),
     canvas: /** @type {HTMLCanvasElement} */ ($('view')),
     poster: /** @type {HTMLImageElement} */ ($('poster')),
@@ -373,6 +374,8 @@ async function open(entry, opts = {}) {
     // A change of quality level is made inside "More": keep it open then.
     if (state.entry !== entry) setDrawer(false);
     teardown();
+    // The same demo again: its automatic or chosen change of quality level.
+    const again = state.entry === entry;
     state.entry = entry;
     showView(entry.id);
     resizeCanvas();
@@ -382,7 +385,8 @@ async function open(entry, opts = {}) {
     if (entry.poster) els.poster.src = entry.poster;
     else els.poster.removeAttribute('src');
     els.poster.classList.toggle('is-hidden', !entry.poster);
-    els.ledeText.textContent = entry.blurb;
+    // Keep the longer summary while it reloads, so the page does not move.
+    if (!again) els.ledeText.textContent = entry.blurb;
     els.canvas.setAttribute('aria-label', `Live simulation: ${entry.title}`);
     // If the manifest knows the world's shape, take it now, so the stage does
     // not change height when the module arrives.
@@ -415,6 +419,7 @@ async function open(entry, opts = {}) {
     }
 
     setStatus('Loading…');
+    els.bench.classList.add('is-loading');
     let demo;
     try {
         demo = await loadDemo(moduleUrl, wasmUrl, WORKER_MODE);
@@ -460,7 +465,8 @@ async function open(entry, opts = {}) {
     const w = info.world;
     state.view.set([w.x0, w.y0, w.x1, w.y1]);
     if (renderer) renderer.setDefaultView(w);
-    setAspect((w.x1 - w.x0) / (w.y1 - w.y0));
+    // The manifest's shape wins: a demo may show less than its whole world.
+    if (typeof entry.aspect !== 'number') setAspect((w.x1 - w.x0) / (w.y1 - w.y0));
 
     els.ledeText.textContent = info.summary || entry.blurb;
     els.canvas.setAttribute('aria-label', `Live simulation: ${info.name || entry.title}. ${info.hint}`);
@@ -485,6 +491,7 @@ async function open(entry, opts = {}) {
     autoplay.attach(demo);
     updateExtras();
     setTransportEnabled(true);
+    els.bench.classList.remove('is-loading');
     setStatus('');
     state.slowWindows = 0;
     // Where the physics runs, for tests and bug reports: page, worker, or a
@@ -748,7 +755,7 @@ function onSpeedWindow(speed) {
     open(entry, { variant: to.id, auto: true, carry: captureState() }).then(() => {
         if (state.entry === entry && state.variant === to.id) {
             notice(`Water switched to ${to.label} quality: ${from.label} could not keep up in real time ` +
-                'on this device. You can pick any level under Quality.');
+                'on this device. To pick a level, open More and use Quality.');
         }
     });
 }
@@ -1170,11 +1177,14 @@ function showFallback(title, text, retry) {
     els.retry.hidden = !retry;
     state.retry = retry;
     els.fallback.hidden = false;
+    els.bench.classList.remove('is-loading');
+    els.bench.classList.add('is-unavailable');
     if (els.poster.getAttribute('src')) els.poster.classList.remove('is-hidden');
 }
 
 function hideFallback() {
     els.fallback.hidden = true;
+    els.bench.classList.remove('is-unavailable');
     state.retry = null;
 }
 

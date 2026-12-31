@@ -35,10 +35,10 @@
  * @property {string} [wasm]
  * @property {DemoVariant[]} [variants]  quality levels, slowest last
  * @property {{mouse: string, touch: string}} [defaultVariant]
- * @property {number} [aspect]  width / height of the demo's world (demo_info
- *                              "world"), so the stage takes its shape before
- *                              the module arrives and does not change height
- *                              when it does; written as the world's extents
+ * @property {number} [aspect]  width / height of what the demo shows (the
+ *                              frame's view, usually demo_info "world"): the
+ *                              stage takes this shape, before the module
+ *                              arrives too; written as the extents
  */
 
 /** @type {readonly DemoEntry[]} */
@@ -90,8 +90,8 @@ export const DEMOS = Object.freeze([
         title: 'Ripple tank',
         blurb: 'Waves on a grid that pass through slits and interfere.',
         poster: 'posters/ripple.svg',
-        // World 512 x 288 cells.
-        aspect: 512 / 288,
+        // The view is the 512 x 288 world less the 24-cell absorbing band at each edge.
+        aspect: (512 - 48) / (288 - 48),
         module: 'demos/ripple.mjs',
         wasm: 'demos/ripple.wasm',
     },
