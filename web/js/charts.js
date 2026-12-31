@@ -22,12 +22,12 @@ function colours() {
     const css = getComputedStyle(document.documentElement);
     const get = (name, d) => css.getPropertyValue(name).trim() || d;
     palette = {
-        measured: get('--accent', '#63d0e6'),
+        measured: get('--chart-measured', '#63d0e6'),
         second: '#d69cf2',
-        reference: get('--warn', '#e8b04a'),
-        grid: get('--line', '#20272f'),
-        axis: get('--line-2', '#2a333d'),
-        text: get('--muted', '#9aa4b1'),
+        reference: get('--chart-reference', '#e8b04a'),
+        grid: get('--chart-grid', '#20272f'),
+        axis: get('--chart-axis', '#2a333d'),
+        text: get('--chart-text', '#9aa4b1'),
         backing: 'rgba(12, 15, 19, 0.82)',
     };
     return palette;

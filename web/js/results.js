@@ -29,6 +29,7 @@
  * @property {string} build   "wasm" or "native"
  * @property {string} commit
  * @property {string} file    which results file it came from
+ * @property {{total: number, passed: number}} checks  every check in that file
  */
 
 /**
@@ -80,6 +81,7 @@ export async function loadHeadline(demoId, variantId, signal) {
                 build: typeof data.build === 'string' ? data.build : '',
                 commit: typeof data.commit === 'string' ? data.commit : '',
                 file,
+                checks: { total: checks.length, passed: checks.filter((c) => c && c.pass === true).length },
             };
         }
     }
@@ -104,4 +106,36 @@ export function formatMeasured(v) {
     const a = Math.abs(v);
     if (a >= 1e-3 && a < 1e6) return String(Number(v.toPrecision(4)));
     return v.toExponential(2);
+}
+
+/** Three significant figures; small values as a power of ten. */
+function short(v) {
+    if (v === 0) return '0';
+    if (Math.abs(v) >= 1e-3) return String(Number(v.toPrecision(3)));
+    const [m, e] = v.toExponential(1).split('e');
+    const sup = String(Number(e)).replace(/[-0-9]/g, (c) => (c === '-' ? '⁻' : '⁰¹²³⁴⁵⁶⁷⁸⁹'[c]));
+    return `${m}×10${sup}`;
+}
+
+/** @param {number} v @param {string} unit */
+function withUnit(v, unit) {
+    if (unit === '%') return `${short(v)}%`;
+    if (unit === 'deg') return `${short(v)}°`;
+    return unit ? `${short(v)} ${unit}` : short(v);
+}
+
+/**
+ * The error and its limit, as short text. A check's error is either in the
+ * check's own unit (it is then the gap between measured and reference) or a
+ * share of the reference, which is shown in percent (shared/results.h).
+ * @param {Check} c
+ * @returns {{value: string, limit: string}}
+ */
+export function headlineText(c) {
+    if (c.error === null || c.tolerance === null) return { value: '—', limit: '—' };
+    const gap = c.measured !== null && c.reference !== null ? Math.abs(c.measured - c.reference) : NaN;
+    const absolute = c.unit === '%' ||
+        (c.unit !== 'relative' && Math.abs(gap - Math.abs(c.error)) <= 1e-6 * Math.max(gap, 1e-12));
+    const show = (v) => (absolute ? withUnit(Math.abs(v), c.unit) : `${short(100 * Math.abs(v))}%`);
+    return { value: show(c.error), limit: show(c.tolerance) };
 }

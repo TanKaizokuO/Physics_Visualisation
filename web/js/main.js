@@ -10,7 +10,9 @@
  *   loop.js       requestAnimationFrame loop, time cap, budget, speed
  *   input.js      pointer events -> demo_pointer, in world units
  *   render/       WebGL2 renderer for any frame, plus smooth water
- *   ui.js         controls built from demo_info, picker, about panel
+ *   ui.js         controls built from demo_info, about panel
+ *   landing.js    the landing page: cards, totals (no WebAssembly)
+ *   theme.js      light or dark, set before the first paint (classic script)
  *   results.js    the measured headline result from results/*.json
  *   support.js    WebAssembly SIMD check for the fallback
  *   proof.js      "Live proof" strip: charts (drawn by charts.js), equation cards
@@ -20,13 +22,13 @@
  *   sound.js      optional impact sounds (WebAudio)
  *   share.js      share links: scene, seed and settings in the hash
  */
-import { DEMOS, DEFAULT_DEMO, findDemo } from './manifest.js';
+import { DEMOS, findDemo } from './manifest.js';
 import { DemoLoadError, SEED } from './runtime.js';
 import { loadDemo, workerMode } from './remote.js';
 import { FrameLoop } from './loop.js';
 import { PointerInput } from './input.js';
 import { Renderer } from './render/renderer.js';
-import { Controls, buildPicker, renderAbout, renderResult, demoIdFromHash, SLOW_SPEED, h } from './ui.js';
+import { Controls, renderAbout, renderResult, demoIdFromHash, SLOW_SPEED, h } from './ui.js';
 import { bufferSize, isValidView } from './viewport.js';
 import { missingFeatures } from './support.js';
 import { ProofPanel } from './proof.js';
@@ -35,6 +37,7 @@ import { Autoplay } from './autoplay.js';
 import { Tilt, tiltPossible } from './tilt.js';
 import { ImpactSound } from './sound.js';
 import { parseHash, shareUrl, copyText } from './share.js';
+import { buildLanding } from './landing.js';
 
 /** @param {string} id */
 const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -114,8 +117,6 @@ const state = {
     /** The "no smooth water here" notice has been shown once. */
     toldNoWater: false,
 };
-
-document.documentElement.classList.remove('no-js');
 
 /* ---- Renderer and feature checks ---------------------------------------- */
 
@@ -276,7 +277,60 @@ const tilt = new Tilt(onTilt, (why) => {
  */
 let tiltState = null;
 
-const markCard = buildPicker($('cards'), DEMOS);
+buildLanding(DEMOS);
+
+/* ---- Views and tabs ------------------------------------------------------ */
+
+const tabs = /** @type {HTMLAnchorElement[]} */ ([...document.querySelectorAll('#tabs [role="tab"]')]);
+
+/**
+ * Show the landing page (id null) or a demo's page, and mark its tab.
+ * @param {string | null} id
+ */
+function showView(id) {
+    document.documentElement.dataset.view = id === null ? 'home' : 'demo';
+    $('main').dataset.demo = id || 'all';
+    $('main').setAttribute('aria-labelledby', `tab-${id || 'all'}`);
+    $('skip').setAttribute('href', id === null ? '#main' : '#panel');
+    $('skip').textContent = id === null ? 'Skip to content' : 'Skip to the controls';
+    for (const tab of tabs) {
+        const on = tab.id === `tab-${id || 'all'}`;
+        tab.setAttribute('aria-selected', String(on));
+        tab.tabIndex = on ? 0 : -1;
+        // Keep the current tab in sight on a narrow screen, without moving the page.
+        if (on) {
+            const strip = tab.parentElement;
+            const left = tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2;
+            strip.scrollLeft = Math.max(0, left);
+        }
+    }
+}
+
+// The skip link moves the focus without a new history entry, so Back still
+// goes where the visitor came from.
+$('skip').addEventListener('click', (e) => {
+    e.preventDefault();
+    const target = $($('skip').getAttribute('href').slice(1));
+    target.focus({ preventScroll: true });
+    target.scrollIntoView();
+});
+
+// Arrow keys move between tabs; Enter (a link's own) or Space opens one, so
+// moving along the strip does not start every demo on the way.
+$('tabs').addEventListener('keydown', (e) => {
+    const i = tabs.indexOf(/** @type {HTMLAnchorElement} */ (e.target));
+    if (i < 0) return;
+    const n = tabs.length;
+    const to = e.key === 'ArrowRight' ? (i + 1) % n : e.key === 'ArrowLeft' ? (i + n - 1) % n
+        : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1;
+    if (e.key === ' ') {
+        e.preventDefault();
+        tabs[i].click();
+    } else if (to >= 0) {
+        e.preventDefault();
+        tabs[to].focus();
+    }
+});
 
 /* ---- Opening a demo ------------------------------------------------------ */
 
@@ -299,8 +353,10 @@ async function open(entry, opts = {}) {
     const token = ++state.token;
     teardown();
     state.entry = entry;
-    markCard(entry.id);
-    document.title = `${entry.title} · Physics Lab`;
+    showView(entry.id);
+    resizeCanvas();
+    $('demo-title').textContent = entry.title;
+    document.title = `${entry.title} · Physics Visualisation`;
     // A demo may arrive before its poster: then the stage stays dark.
     if (entry.poster) els.poster.src = entry.poster;
     else els.poster.removeAttribute('src');
@@ -1088,16 +1144,18 @@ new IntersectionObserver((entries) => {
 /* ---- Routing (WEB-2) -------------------------------------------------------- */
 
 /**
- * Open the demo the hash names. In-page anchors (#about, #demos) keep the
- * current demo; an empty hash means the default one, so Back returns to it.
+ * Open the demo the hash names. Anything else (empty, #demos, #about) is the
+ * landing page, except an anchor inside the demo that is showing (#panel).
  */
 function route() {
     const hash = location.hash;
-    let id = demoIdFromHash(hash, DEMOS);
+    const id = demoIdFromHash(hash, DEMOS);
     const { link } = parseHash(hash);
     if (id === null) {
-        if (hash && hash !== '#' && state.entry) return;
-        id = DEFAULT_DEMO;
+        const target = hash.length > 1 ? document.getElementById(hash.slice(1)) : null;
+        if (state.entry && target && $('view-demo').contains(target)) return;
+        openHome(target);
+        return;
     }
     const entry = findDemo(id);
     if (!entry) return;
@@ -1136,10 +1194,39 @@ function applyLinkSettings(demo, link) {
     return demo.firstScene;
 }
 
+/** The title the page came with, for the landing page. */
+const HOME_TITLE = document.title;
+
+/**
+ * Stop any demo and show the landing page, at its anchor if the hash names one.
+ * @param {HTMLElement | null} target
+ */
+function openHome(target) {
+    const left = state.entry !== null;
+    if (left) {
+        state.token++; // drop a load still on its way
+        teardown();
+        state.entry = null;
+        state.variant = null;
+        state.variants = [];
+        setStatus('');
+        hideFallback();
+        els.notice.classList.remove('is-visible');
+    }
+    document.title = HOME_TITLE;
+    showView(null);
+    if (target) target.scrollIntoView();
+    else if (left) window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
 window.addEventListener('hashchange', () => {
     const before = state.entry;
     route();
-    if (state.entry !== before && !state.stageVisible) {
+    if (!state.entry || state.entry === before) return;
+    // From the landing page the demo starts at the top; between demos, bring
+    // the stage back if it is out of sight.
+    if (!before) window.scrollTo({ top: 0, behavior: 'instant' });
+    else if (!state.stageVisible) {
         els.stage.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth', block: 'start' });
     }
 });

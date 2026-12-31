@@ -19,6 +19,8 @@
 //     and that every chart on it has ink; and that the About panel's "See it
 //     measured" links open their test scenes;
 //   - saves screenshots in build/shots/ (<case>.png, <case>-phone.png, ...).
+// The bare URL opens the landing page, checked once for each viewport: one card
+// per demo with its result, the totals line, no WebAssembly fetched.
 //   - checks where the physics runs (html[data-physics]): on the page with
 //     ?worker=0, in a Worker otherwise;
 // Then a few checks of their own (--extras, all by default):
@@ -361,7 +363,7 @@ async function insideFailures(page, info) {
         }
         if (states.join() !== want) out.push(`chip "${chips[i]}" went ${states.join(' then ')} from ${first} (want ${want.replace(',', ' then ')})`);
     }
-    await page.evaluate(`window.scrollTo(0, 0)`);
+    await page.evaluate(`window.scrollTo({ top: 0, behavior: 'instant' })`);
     return out;
 }
 
@@ -407,7 +409,7 @@ async function proofFailures(page, info, where) {
         checked++;
         if (ink < 30) out.push(`${where}: chart "${b.title}" has no ink (${ink} pixels in a series colour)`);
     }
-    await page.evaluate(`window.scrollTo(0, 0)`);
+    await page.evaluate(`window.scrollTo({ top: 0, behavior: 'instant' })`);
     await delay(300);
     return { failures: out, charts: checked };
 }
@@ -932,7 +934,63 @@ function tiltCase(cdp, baseUrl) {
     });
 }
 
-/** Full-page screenshots of the default demo, for the layout below the stage. */
+/**
+ * The landing page, which a bare URL opens: no console errors, one card for
+ * each demo in the manifest with its measured result, the totals line, the
+ * theme toggle, no WebAssembly fetched, no sideways scroll. Full-page
+ * screenshots in both themes (landing-<viewport>-<theme>.png).
+ */
+function landingCase(cdp, baseUrl, vp, demos) {
+    return extraCase('landing page', vp.name, async (result, tabs) => {
+        const page = await openTab(cdp, vp);
+        tabs.push(page);
+        const fetched = [];
+        page.extra.push((method, params) => {
+            if (method === 'Network.requestWillBeSent') fetched.push(params.request.url);
+        });
+        await navigate(page, withMode(baseUrl));
+        const ready = await page.waitFor(`() => location.protocol.startsWith('http') &&
+            document.querySelectorAll('#cards .card .led-value').length === ${demos} &&
+            !document.getElementById('totals').hidden && !!document.querySelector('#feature .led-value') &&
+            !document.getElementById('parity').hidden`, LOAD_TIMEOUT);
+        if (!ready) result.failures.push('the landing page did not fill with its results');
+        const got = await page.evaluate(`({
+            view: document.documentElement.dataset.view,
+            cards: document.querySelectorAll('#cards .card').length,
+            verdicts: document.querySelectorAll('#cards .card .verdict:not(.verdict--fail)').length,
+            totals: document.getElementById('totals').textContent,
+            toggle: !document.getElementById('theme-toggle').hidden,
+            physics: document.documentElement.dataset.physics || '',
+            scrollWidth: document.documentElement.scrollWidth,
+            innerWidth: innerWidth,
+        })`);
+        if (got.view !== 'home') result.failures.push(`the bare URL shows "${got.view}", not the landing page`);
+        if (got.cards !== demos) result.failures.push(`${got.cards} cards, want ${demos}`);
+        if (got.verdicts !== demos) result.failures.push(`${got.verdicts} cards pass, want ${demos}`);
+        if (!/\d+\/\d+physics checks pass/.test(got.totals)) result.failures.push(`totals line is "${got.totals}"`);
+        if (!got.toggle) result.failures.push('no theme toggle');
+        if (got.physics) result.failures.push('a demo is running on the landing page');
+        const wasm = fetched.filter((u) => /\.wasm|\/demos\//.test(u));
+        if (wasm.length) result.failures.push(`the landing page fetched ${wasm.join(', ')}`);
+        if (got.scrollWidth > got.innerWidth + 1) result.failures.push(`page scrolls sideways (${got.scrollWidth} > ${got.innerWidth})`);
+        result.checked.push(`${got.cards} cards; ${got.totals}`);
+        for (const theme of ['dark', 'light']) {
+            await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
+            // Lazy posters load once they are scrolled to.
+            await page.evaluate(`Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.decode().catch(() => {}); }))`, true);
+            await delay(500);
+            const m = await page.send('Page.getLayoutMetrics');
+            const size = m.cssContentSize || m.contentSize;
+            const r = await page.send('Page.captureScreenshot', {
+                format: 'png', captureBeyondViewport: true,
+                clip: { x: 0, y: 0, width: vp.width, height: Math.min(size.height, 6000), scale: 1 },
+            });
+            await writeFile(path.join(OUT, `landing-${vp.name}-${theme}.png`), Buffer.from(r.data, 'base64'));
+        }
+    });
+}
+
+/** Full-page screenshots of the water demo, for the layout below the stage. */
 async function fullPage(cdp, baseUrl, vp) {
     const page = await Page.open(cdp);
     try {
@@ -941,7 +999,9 @@ async function fullPage(cdp, baseUrl, vp) {
             width: vp.width, height: vp.height, deviceScaleFactor: 1, mobile: vp.mobile,
         });
         if (vp.touch) await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-        await page.send('Page.navigate', { url: baseUrl });
+        const url = new URL(baseUrl);
+        url.hash = 'water';
+        await page.send('Page.navigate', { url: url.href });
         await page.waitFor(READY, LOAD_TIMEOUT);
         await delay(1000);
         const m = await page.send('Page.getLayoutMetrics');
@@ -1029,8 +1089,11 @@ async function main() {
                     results.push(r);
                     report(r);
                 }
-                // The layout below the stage does not depend on the mode.
+                // Neither the landing page nor the layout below the stage depends on the mode.
                 if (!opt.only && m === 0) {
+                    const landing = await landingCase(cdp, baseUrl, vp, DEMOS.length);
+                    results.push(landing);
+                    report(landing);
                     try {
                         console.log(`       full page: ${await fullPage(cdp, withMode(baseUrl), vp)}`);
                     } catch (err) {

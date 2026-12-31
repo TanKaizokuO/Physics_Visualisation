@@ -157,9 +157,6 @@ export const DEMOS = Object.freeze([
     },
 ]);
 
-/** The demo shown when the link names none. */
-export const DEFAULT_DEMO = 'water';
-
 /**
  * @param {string} id
  * @returns {DemoEntry | undefined}

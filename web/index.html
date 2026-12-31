@@ -3,10 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Physics Lab: real physics, live in your browser</title>
+<title>Physics Visualisation: real physics, live in your browser</title>
 <meta name="description" content="Physics simulations written in C11 and compiled to WebAssembly: SPH water, colliding circles, chaotic pendulums, a ripple tank, tearing cloth, optics, destruction and more. Each shows a measured accuracy result, with live graphs against the exact answer.">
-<meta name="theme-color" content="#0a0c0f">
-<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#14171f" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#e7eaf0" media="(prefers-color-scheme: light)">
+<meta name="color-scheme" content="dark light">
+<script src="js/theme.js"></script>
+<link rel="preload" href="fonts/nunito.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" href="posters/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/site.css">
 
@@ -14,50 +17,100 @@
      crawlers want absolute URLs: once the domain is known, the site builder
      (or a hand edit) should make og:image, twitter:image and og:url absolute. -->
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Physics Lab">
-<meta property="og:title" content="Physics Lab: real physics, live in your browser">
+<meta property="og:site_name" content="Physics Visualisation">
+<meta property="og:title" content="Physics Visualisation: real physics, live in your browser">
 <meta property="og:description" content="Water, circles, pendulums, ripples, cloth, optics and destruction, written in C and running in your browser through WebAssembly, each with a measured accuracy result.">
 <meta property="og:image" content="posters/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="A water surface, a prism splitting white light and a pendulum trail, under the title Physics Lab">
+<meta property="og:image:alt" content="A water surface, a prism splitting white light and a pendulum trail">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Physics Lab: real physics, live in your browser">
+<meta name="twitter:title" content="Physics Visualisation: real physics, live in your browser">
 <meta name="twitter:description" content="Physics simulations in C, running live in the browser through WebAssembly, each with a measured accuracy result.">
 <meta name="twitter:image" content="posters/og.png">
-<meta name="twitter:image:alt" content="A water surface, a prism splitting white light and a pendulum trail, under the title Physics Lab">
+<meta name="twitter:image:alt" content="A water surface, a prism splitting white light and a pendulum trail">
 
 <script type="module" src="js/main.js"></script>
 </head>
 <body>
-<a class="skip" href="#panel">Skip to the controls</a>
+<a class="skip" id="skip" href="#main">Skip to content</a>
 
+<div class="wrap">
 <header class="masthead">
-  <div class="masthead-inner">
-    <a class="brand" href="#water" aria-label="Physics Lab, back to the water demo">
-      <svg class="brand-mark" viewBox="0 0 32 32" width="22" height="22" aria-hidden="true" focusable="false">
-        <circle cx="16" cy="16" r="14.5" fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.45"/>
-        <path d="M16 3 L23 21" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-        <circle cx="23" cy="21" r="4" fill="currentColor"/>
-        <circle cx="16" cy="3" r="1.6" fill="currentColor"/>
+    <a class="brand" href="#" aria-label="Physics Visualisation, home">
+      <svg class="brand-mark" viewBox="0 0 32 32" width="24" height="24" aria-hidden="true" focusable="false">
+        <circle cx="16" cy="16" r="14.5" fill="none" stroke="currentColor" stroke-width="2" opacity="0.4"/>
+        <path d="M16 3 L23 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="23" cy="21" r="4.5" fill="currentColor"/>
       </svg>
-      <span class="brand-name">Physics Lab</span>
+      <span class="brand-name">Physics Visualisation</span>
     </a>
     <nav class="masthead-nav" aria-label="Sections">
       <a href="#demos">Demos</a>
       <a href="#about">About</a>
       <a href="https://github.com/TanKaizokuO/Physics_Visualisation">GitHub</a>
     </nav>
-  </div>
+    <button type="button" class="pill theme-toggle" id="theme-toggle" hidden>Theme</button>
 </header>
 
-<main>
+<div class="tabs" id="tabs" role="tablist" aria-label="Demos">
+    <a role="tab" id="tab-all" href="#" data-demo="all" aria-controls="main" aria-selected="true"><i></i>All</a>
+    <a role="tab" id="tab-water" href="#water" data-demo="water" aria-controls="main" aria-selected="false" tabindex="-1"><i></i>Water</a>
+    <a role="tab" id="tab-circles" href="#circles" data-demo="circles" aria-controls="main" aria-selected="false" tabindex="-1"><i></i>Circles</a>
+    <a role="tab" id="tab-pendulum" href="#pendulum" data-demo="pendulum" aria-controls="main" aria-selected="false" tabindex="-1"><i></i>Pendulums</a>
+    <a role="tab" id="tab-ripple" href="#ripple" data-demo="ripple" aria-controls="main" aria-selected="false" tabindex="-1"><i></i>Ripple tank</a>
+    <a role="tab" id="tab-cloth" href="#cloth" data-demo="cloth" aria-controls="main" aria-selected="false" tabindex="-1"><i></i>Tearing cloth</a>
+    <a role="tab" id="tab-optics" href="#optics" data-demo="optics" aria-controls="main" aria-selected="false" tabindex="-1"><i></i>Optics</a>
+    <a role="tab" id="tab-destruction" href="#destruction" data-demo="destruction" aria-controls="main" aria-selected="false" tabindex="-1"><i></i>Destruction</a>
+    <a role="tab" id="tab-quantum" href="#quantum" data-demo="quantum" aria-controls="main" aria-selected="false" tabindex="-1"><i></i>Quantum slits</a>
+    <a role="tab" id="tab-gravity" href="#gravity" data-demo="gravity" aria-controls="main" aria-selected="false" tabindex="-1"><i></i>Gravity</a>
+    <a role="tab" id="tab-softbody" href="#softbody" data-demo="softbody" aria-controls="main" aria-selected="false" tabindex="-1"><i></i>Soft bodies</a>
+</div>
+
+<main class="console" id="main" role="tabpanel" aria-labelledby="tab-all" data-demo="all" tabindex="-1">
   <noscript>
     <p class="noscript">These simulations run in your browser with JavaScript and WebAssembly. Turn on JavaScript to play with them; the source is on <a href="https://github.com/TanKaizokuO/Physics_Visualisation">GitHub</a>.</p>
   </noscript>
-  <h1 class="visually-hidden">Physics Lab: real physics simulations, live in your browser</h1>
 
-  <section class="hero" aria-label="Live simulation">
+  <div class="view view--home" id="view-home">
+    <section class="intro" aria-labelledby="intro-title">
+      <div class="intro-text">
+        <h1 id="intro-title">Physics you can poke, checked against the real thing.</h1>
+        <p class="intro-lede">Simulations written in C and running live in your browser. Each one has tests that compare it with a known physical result, and shows the number the test measured.</p>
+        <ul class="totals" id="totals" hidden></ul>
+        <div class="cta">
+          <a class="pill pill--solid" href="#water">Open the water demo</a>
+          <a class="pill" href="#about">How the checks work</a>
+        </div>
+      </div>
+      <a class="feature" id="feature" href="#water" data-demo="water"></a>
+    </section>
+
+    <section class="gallery" id="demos" aria-labelledby="demos-title">
+      <h2 id="demos-title">Pick an experiment</h2>
+      <p class="section-sub">Every card shows its headline result. The white mark on each bar is the limit the test allows.</p>
+      <ul class="cards" id="cards"></ul>
+    </section>
+
+    <section class="story" id="about" aria-labelledby="about-title">
+      <h2 id="about-title">About</h2>
+      <ol>
+        <li><strong>Each demo is a small C11 program.</strong> The same code builds a native viewer and a WebAssembly module. JavaScript holds no physics.</li>
+        <li><strong>Tests compare it with a known result</strong>: an experiment, an exact formula or a conservation law.</li>
+        <li><strong>The tests run natively and in WebAssembly.</strong> Their results are saved as files, and the page reads the numbers from them.</li>
+      </ol>
+      <div class="story-more">
+        <p id="parity" hidden><strong>One check goes further.</strong> <span></span></p>
+        <p>Two engines of its own: an SPH fluid solver and a circle impulse solver. No framework, no trackers. The dam-break measurements are from J. C. Martin and W. J. Moyce (1952).</p>
+        <p><a href="https://github.com/TanKaizokuO/Physics_Visualisation">Source on GitHub</a> · <a href="https://github.com/TanKaizokuO/Physics_Visualisation/blob/main/LICENSE">MIT License</a></p>
+      </div>
+    </section>
+  </div>
+
+  <div class="view view--demo" id="view-demo">
+  <h1 class="visually-hidden" id="demo-title">Demo</h1>
+
+  <section class="bench" aria-label="Live simulation">
     <div class="stage" id="stage">
       <canvas id="view" class="stage-canvas" aria-label="Live simulation"></canvas>
       <img id="poster" class="stage-poster" src="posters/water.svg" alt="" width="800" height="450" decoding="async">
@@ -155,17 +208,9 @@
     </details>
   </section>
 
-  <section class="section" id="demos" aria-labelledby="demos-title">
+  <section class="section" id="about-demo" aria-labelledby="about-demo-title">
     <div class="section-head">
-      <h2 id="demos-title">Demos</h2>
-      <p class="section-sub">Each one is C11 compiled to WebAssembly, with one measured result that shows it is accurate.</p>
-    </div>
-    <ul class="cards" id="cards"></ul>
-  </section>
-
-  <section class="section" id="about" aria-labelledby="about-title">
-    <div class="section-head">
-      <h2 id="about-title">About this demo</h2>
+      <h2 id="about-demo-title">About this demo</h2>
     </div>
     <div class="about">
       <div class="about-text">
@@ -178,6 +223,7 @@
       <aside class="result" id="result" aria-label="Measured result"></aside>
     </div>
   </section>
+  </div>
 </main>
 
 <footer class="footer">
@@ -190,6 +236,7 @@
     </p>
   </div>
 </footer>
+</div>
 
 </body>
 </html>

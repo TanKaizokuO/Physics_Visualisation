@@ -44,6 +44,10 @@
 /results/*
   Cache-Control: public, max-age=0, must-revalidate
 
+# The font keeps its name too.
+/fonts/*
+  Cache-Control: public, max-age=86400
+
 # Posters keep their names; a short cache is enough.
 /posters/*
   Cache-Control: public, max-age=3600

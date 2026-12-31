@@ -185,8 +185,11 @@ const HIDE = `(() => {
         el.style.setProperty('transition', 'none', 'important');
         el.style.setProperty('display', 'none', 'important');
     }
+    // The header and the tabs stand above the stage: the whole canvas must be on screen.
+    document.getElementById('view').scrollIntoView({ block: 'center', behavior: 'instant' });
     const c = document.getElementById('view').getBoundingClientRect();
-    return { x: c.left, y: c.top, w: c.width, h: c.height };
+    // Screenshot clips are in page coordinates, not the viewport's.
+    return { x: c.left + scrollX, y: c.top + scrollY, w: c.width, h: c.height };
 })()`;
 
 /**

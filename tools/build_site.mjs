@@ -2,7 +2,9 @@
 // build_site.mjs: assembles the site in dist/ (Node built-ins only).
 //
 //   1. Copies web/ into dist/, the built WebAssembly modules (.mjs + .wasm)
-//      into dist/demos/, and results/*.json into dist/results/.
+//      into dist/demos/, and results/*.json into dist/results/. Counts the
+//      checks of the demos in web/js/manifest.js into dist/results/summary.json
+//      (the totals on the landing page).
 //   2. Puts a content hash in the name of every .js, .mjs, .wasm and .css
 //      file and rewrites every reference to them (HST-5): HTML attributes,
 //      CSS url() and @import, ES module imports, plain path strings such as
@@ -15,7 +17,7 @@
 //      every other demo module + wasm at or under 150 KB (1 KB = 1000 bytes).
 //
 // Usage: node tools/build_site.mjs [--web web] [--modules build/web/demos]
-//          [--results results] [--out dist] [--hero water-medium]
+//          [--results results] [--demos demos] [--out dist] [--hero water-medium]
 //          [--report build/size-report.json] [--strict] [--no-hash] [--no-budget]
 //
 // --strict fails the build when a page file refers to a script, module or
@@ -28,6 +30,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
+import { readManifest } from './cdp.mjs';
 
 const HASHED_EXT = new Set(['.js', '.mjs', '.wasm', '.css']);
 const TEXT_EXT = new Set(['.html', '.htm', '.css', '.js', '.mjs', '.json', '.webmanifest', '.svg', '.xml']);
@@ -58,6 +61,7 @@ function options() {
       modules: { type: 'string', default: 'build/web/demos' },
       results: { type: 'string', default: 'results' },
       out: { type: 'string', default: 'dist' },
+      demos: { type: 'string', default: 'demos' },
       hero: { type: 'string', default: 'water-medium' },
       report: { type: 'string', default: 'build/size-report.json' },
       strict: { type: 'boolean', default: false },
@@ -204,6 +208,38 @@ async function copyInputs(opts, out) {
   return { modules, results };
 }
 
+// Totals for the landing page, counted from the results files of the demos in
+// the manifest, native and WebAssembly. A build is one demo at one quality
+// level; engines are those the demos' demo.mk files name.
+async function writeSummary(opts, out) {
+  const { DEMOS } = await readManifest(path.join(opts.web, 'js', 'manifest.js'));
+  let checks = 0;
+  let passed = 0;
+  let builds = 0;
+  const engines = new Set();
+  for (const d of DEMOS) {
+    const mk = await readFile(path.join(opts.demos, d.id, 'demo.mk'), 'utf8').catch(() => '');
+    const engine = mk.match(new RegExp(`^${d.id}_ENGINE\\s*:=\\s*(\\S+)`, 'm'))?.[1];
+    if (engine && engine !== 'none') engines.add(engine);
+    for (const base of d.variants ? d.variants.map((v) => `${d.id}-${v.id}`) : [d.id]) {
+      let measured = false;
+      for (const build of ['native', 'wasm']) {
+        const file = path.join(opts.results, `${base}-${build}.json`);
+        if (!(await exists(file))) continue;
+        const list = JSON.parse(await readFile(file, 'utf8')).checks ?? [];
+        checks += list.length;
+        passed += list.filter((c) => c.pass === true).length;
+        measured = true;
+      }
+      if (measured) builds++;
+    }
+  }
+  const summary = { checks, passed, demos: DEMOS.length, engines: engines.size, builds };
+  await mkdir(path.join(out, 'results'), { recursive: true });
+  await writeFile(path.join(out, 'results', 'summary.json'), `${JSON.stringify(summary)}\n`);
+  console.log(`build_site: ${passed} of ${checks} checks pass, ${DEMOS.length} demos, ${engines.size} engines, ${builds} builds`);
+}
+
 // Content hashes in file names, leaves first. Returns old path -> new path.
 async function hashNames(out, files) {
   const known = new Set(files);
@@ -343,6 +379,7 @@ async function main() {
 
   const webFiles = (await walk(opts.web)).filter((f) => !f.split('/').some(isJunk));
   const { modules, results } = await copyInputs(opts, out);
+  await writeSummary(opts, out);
   const files = await walk(out);
   console.log(`build_site: ${webFiles.length} page files, ${modules.length} demo modules, ${results} results files`);
 

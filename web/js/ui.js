@@ -1,7 +1,7 @@
 /**
  * @file Everything the visitor clicks, built from the demo's own description
  * (WEB-3): tools, scenes, parameters, actions and live readouts; plus the
- * demo picker, the "About this demo" panel and hash routing (WEB-2).
+ * "About this demo" panel and hash routing (WEB-2).
  *
  * Nothing here knows a particular demo. A new demo needs no new page code.
  */
@@ -465,31 +465,6 @@ export class Controls {
         }
         dl.hidden = false;
     }
-}
-
-/**
- * Build the demo picker: one card per demo, each a plain link to its hash.
- * @param {HTMLElement} list  a <ul>
- * @param {readonly import('./manifest.js').DemoEntry[]} demos
- * @returns {(id: string) => void} marks the card of the demo being shown
- */
-export function buildPicker(list, demos) {
-    list.replaceChildren(...demos.map((d) => h('li', {},
-        h('a', { class: 'card', href: `#${d.id}`, 'data-id': d.id },
-            h('span', { class: 'card-media' },
-                d.poster
-                    ? h('img', { src: d.poster, alt: '', width: 800, height: 450, loading: 'lazy', decoding: 'async' })
-                    // No poster yet: the title on a plain panel.
-                    : h('span', { class: 'card-placeholder', 'aria-hidden': 'true' }, d.title)),
-            h('span', { class: 'card-body' },
-                h('span', { class: 'card-title' }, d.title),
-                h('span', { class: 'card-blurb' }, d.blurb))))));
-    return (id) => {
-        for (const a of list.querySelectorAll('a.card')) {
-            if (/** @type {HTMLElement} */ (a).dataset.id === id) a.setAttribute('aria-current', 'page');
-            else a.removeAttribute('aria-current');
-        }
-    };
 }
 
 /**
