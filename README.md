@@ -1,8 +1,11 @@
 <div align="center">
 
-<img src="docs/screenshots/water-hero.webp" alt="Physics Lab page: the water demo's dam break folding into a breaking wave, its controls and live numbers on the right, and live proof charts below" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/water-hero-light.webp">
+  <img src="docs/screenshots/water-hero.webp" alt="Physics Visualisation site: the water demo's dam break folding into a breaking wave, with its controls below and a small live chart and the measured error above" width="100%">
+</picture>
 
-# Physics Engines Demo
+# Physics Visualisation
 
 **Real physics in C11, running natively and live in the browser, every demo checked against a known result.**
 
@@ -26,7 +29,7 @@ Each demo is a small C program written against one interface, [`shared/demo.h`](
 that load a scene, step it with a fixed time step, take pointer input, and return what to draw as layers plus up
 to four live charts. The same C code builds into a native raylib viewer and into a WebAssembly module that a
 plain HTML page draws with WebGL2. JavaScript holds no physics. Every demo has tests that compare it with a
-known physical result, and the page shows the number the test measured, never a typed one.
+known physical result, and the page shows the number the test measured, never a typed one. The live site shows 10 of the demos.
 
 ## Demos
 
@@ -78,15 +81,18 @@ WebAssembly). The other seven demos carry their own solvers in their folders.
 
 ## Look around
 
-The site is dark only, so these pictures have no light version.
+The site has a light and a dark theme. The simulation stage stays dark in both.
 
 ### Live proof
 
-Under the canvas, each demo draws up to four charts of what it measures against the reference while it runs,
-plus cards with its governing equations and live values. Here the quantum screen's detections follow the
+Each demo draws up to four charts of what it measures against the reference while it runs. One small chart stays
+in view; **All charts** opens the rest under the canvas, with cards of the governing equations and live values. Here the quantum screen's detections follow the
 two-slit far-field pattern.
 
-<img src="docs/screenshots/quantum-proof.webp" alt="Live proof panel of the quantum demo: a chart of detected electrons per screen height over the dashed Fraunhofer far-field curve, and equation cards with live values" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/quantum-proof-light.webp">
+  <img src="docs/screenshots/quantum-proof.webp" alt="Live proof panel of the quantum demo: a chart of detected electrons per screen height over the dashed Fraunhofer far-field curve, and equation cards with live values" width="100%">
+</picture>
 
 ### Demos in action
 

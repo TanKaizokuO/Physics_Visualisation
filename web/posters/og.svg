@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
-<title>Physics Lab: real physics in C, running live in your browser</title>
+<title>Physics Visualisation: real physics in C, running live in your browser</title>
 <defs>
 <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#ffffff" stroke-width="1"/></pattern>
 <pattern id="sph" width="10" height="10" patternUnits="userSpaceOnUse"><circle cx="5" cy="5" r="1.6" fill="#a8e6ff"/></pattern>
@@ -78,7 +78,7 @@
 </g>
 <rect x="82" y="112" width="48" height="5" rx="2.5" fill="#63d0e6"/>
 <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
-<text x="78" y="210" font-size="96" font-weight="700" letter-spacing="-1.5" fill="#e6e9ee">Physics Lab</text>
+<text x="78" y="210" font-size="82" font-weight="700" letter-spacing="-1.5" fill="#e6e9ee">Physics Visualisation</text>
 <text x="80" y="264" font-size="30" fill="#c3c9d2">Real physics in C, running live in your browser</text>
 <text x="80" y="312" font-size="19" letter-spacing="0.4" fill="#8b95a3">Water &#183; Circles &#183; Pendulums &#183; Ripples &#183; Cloth &#183; Optics &#183; Destruction</text>
 </g>
