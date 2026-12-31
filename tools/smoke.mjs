@@ -323,6 +323,26 @@ function centreOf(page, selector) {
 }
 
 /**
+ * A condition for page.waitFor: true once the element's box has not moved for ms.
+ * @param {string} sel  CSS selector
+ * @param {number} ms
+ */
+function stillExpr(sel, ms) {
+    return `(() => {
+        let last = '', since = 0;
+        return () => {
+            const el = document.querySelector(${JSON.stringify(sel)});
+            if (!el) return false;
+            const r = el.getBoundingClientRect();
+            const key = [r.x, r.y, r.width, r.height].map(Math.round).join();
+            const now = performance.now();
+            if (key !== last) { last = key; since = now; return false; }
+            return now - since >= ${ms};
+        };
+    })()`;
+}
+
+/**
  * Open the "More" panel with a click (a tap on a touch screen), as a visitor
  * does: the chips, "Share link" and "Tilt" are behind it.
  * @param {Page} page
@@ -338,8 +358,12 @@ async function openMore(page, touch = false) {
         document.getElementById('btn-more').getAttribute('aria-expanded') === 'true'`, 5000)) {
         throw new Error('"More" did not open');
     }
-    // The panel scrolls itself into view, smoothly.
-    await delay(600);
+    // The panel scrolls itself into view, smoothly. A slow machine (CI) can
+    // still be scrolling after a fixed delay, and a click then lands beside its
+    // target, so wait until the panel's box holds still for 300 ms.
+    if (!await page.waitFor(stillExpr('#drawer', 300), 10000)) {
+        throw new Error('"More" kept moving for 10 s');
+    }
 }
 
 /* ---- Checks of one loaded demo --------------------------------------------------- */
@@ -381,11 +405,20 @@ async function insideFailures(page, info) {
         const want = first === 'true' ? 'false,true' : 'true,false';
         const states = [];
         for (let k = 0; k < 2; k++) {
+            // A smooth scroll (the panel's, or a late one from "See it measured",
+            // which moves only when a frame is drawn) can move the chip between the
+            // press and the release, and then no click fires: wait until it holds still.
+            await page.waitFor(stillExpr(sel, 500), 10000);
             const at = await centreOf(page, sel);
             if (!at) { out.push(`chip "${chips[i]}" has no box`); break; }
             await page.mouseClick(at.x, at.y);
-            await delay(150);
-            states.push(await page.evaluate(`document.querySelector(${JSON.stringify(sel)}).getAttribute('aria-pressed')`));
+            // Wait up to 2 s for the flip, not a fixed 150 ms: on a slow machine
+            // the page may still be busy when the click arrives.
+            const expect = want.split(',')[k];
+            states.push(await page.waitFor(`() => {
+                const v = document.querySelector(${JSON.stringify(sel)}).getAttribute('aria-pressed');
+                return v === ${JSON.stringify(expect)} ? v : '';
+            }`, 2000) || await page.evaluate(`document.querySelector(${JSON.stringify(sel)}).getAttribute('aria-pressed')`));
         }
         if (states.join() !== want) out.push(`chip "${chips[i]}" went ${states.join(' then ')} from ${first} (want ${want.replace(',', ' then ')})`);
     }
