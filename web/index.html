@@ -108,9 +108,15 @@
   </div>
 
   <div class="view view--demo" id="view-demo">
-  <h1 class="visually-hidden" id="demo-title">Demo</h1>
-
   <section class="bench" aria-label="Live simulation">
+    <div class="deck-title">
+      <h1 class="demo-title" id="demo-title">Demo</h1>
+      <p class="demo-blurb" id="lede-text">Real physics, computed live in your browser.</p>
+    </div>
+
+    <!-- The measured headline result, filled by ui.js from results/*.json. -->
+    <div class="led headline" id="headline" role="group" aria-label="Measured result"></div>
+
     <div class="stage" id="stage">
       <canvas id="view" class="stage-canvas" aria-label="Live simulation"></canvas>
       <img id="poster" class="stage-poster" src="posters/water.svg" alt="" width="800" height="450" decoding="async">
@@ -125,14 +131,11 @@
       </div>
 
       <div class="stage-overlay">
-        <p class="lede">
-          <span class="lede-name" id="lede-name">Water</span>
-          <span class="lede-text" id="lede-text">Real physics, computed live in your browser.</span>
-        </p>
         <p class="hint" id="hint" aria-live="polite"></p>
       </div>
 
       <p class="stage-status" id="status" role="status">Loading…</p>
+      <p class="stage-paused" id="paused-label" hidden>Paused</p>
 
       <button type="button" class="play" id="play" hidden>
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
@@ -148,63 +151,90 @@
       <p class="notice" id="notice" role="status" aria-live="polite"></p>
     </div>
 
+    <!-- The one chart that is always in view; a click opens every chart. -->
+    <div class="mini" id="mini" hidden>
+      <div class="mini-plot" id="mini-plot" hidden></div>
+      <p class="mini-none">This scene has no chart.</p>
+      <button type="button" class="mini-open" id="btn-charts" aria-controls="proof">All charts ▸</button>
+    </div>
+
     <div class="panel" id="panel" tabindex="-1" aria-label="Controls">
-      <div class="ctl ctl--transport" role="group" aria-label="Playback">
-        <button type="button" class="btn btn--primary" id="btn-pause" aria-keyshortcuts="Space">
-          <svg class="icon icon-pause" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>
-          <svg class="icon icon-play" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+      <div class="strip">
+        <div class="ctl ctl--tools" id="ctl-tools" hidden></div>
+        <div class="knobs" id="ctl-knobs" hidden></div>
+        <div class="ctl ctl--transport" role="group" aria-label="Playback">
+        <button type="button" class="round" id="btn-pause" aria-keyshortcuts="Space">
+          <svg class="icon icon-pause" viewBox="0 0 24 24" width="46" height="46" aria-hidden="true" focusable="false"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>
+          <svg class="icon icon-play" viewBox="0 0 24 24" width="46" height="46" aria-hidden="true" focusable="false"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
           <span class="btn-text">Pause</span>
         </button>
-        <button type="button" class="btn" id="btn-reset" aria-keyshortcuts="R">
-          <svg class="icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M12 5a7 7 0 1 1-6.3 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M4 4v5.5h5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <button type="button" class="round" id="btn-reset" aria-keyshortcuts="R">
+          <svg class="icon" viewBox="0 0 24 24" width="46" height="46" aria-hidden="true" focusable="false"><path d="M12 5a7 7 0 1 1-6.3 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M4 4v5.5h5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span class="btn-text">Reset</span>
         </button>
-        <button type="button" class="btn" id="btn-step" aria-keyshortcuts="Period" disabled>
+        <button type="button" class="round" id="btn-more" aria-expanded="false" aria-controls="drawer">
+          <svg class="icon" viewBox="0 0 24 24" width="46" height="46" aria-hidden="true" focusable="false"><path d="M4 8h9M17 8h3M4 16h3M11 16h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="15" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="16" r="2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          <span class="btn-text">More</span>
+        </button>
+        </div>
+      </div>
+
+      <div class="drawer" id="drawer" role="region" aria-label="More controls" tabindex="-1" hidden>
+        <div class="drawer-head">
+          <p class="drawer-title">More</p>
+          <button type="button" class="btn btn--small" id="btn-close">Close</button>
+        </div>
+        <div class="drawer-col">
+          <div class="ctl ctl--scene" id="ctl-scene" hidden></div>
+          <div class="ctl" id="ctl-tools-more" hidden></div>
+          <div class="ctl" id="ctl-actions" hidden></div>
+          <div class="ctl ctl--extras">
+          <button type="button" class="btn" id="btn-step" aria-keyshortcuts="Period" disabled>
           <svg class="icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M6 5v14l9-7zM16 5h2.5v14H16z" fill="currentColor"/></svg>
           <span class="btn-text">Step</span>
         </button>
-      </div>
-
-      <div class="ctl ctl--extras" role="group" aria-label="Share, sound and tilt">
-        <button type="button" class="btn btn--small" id="btn-share" disabled>
+          </div>
+        </div>
+        <div class="drawer-col">
+          <div class="params" id="ctl-params" hidden></div>
+        </div>
+        <div class="drawer-col">
+          <div class="ctl" id="ctl-inside" hidden></div>
+          <div class="ctl" id="ctl-quality" hidden></div>
+          <div class="ctl ctl--extras" role="group" aria-label="Share, sound and tilt">
+          <button type="button" class="btn btn--small" id="btn-share" disabled>
           <svg class="icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           <span class="btn-text">Share link</span>
         </button>
-        <button type="button" class="btn btn--small btn--toggle" id="btn-sound" aria-pressed="false" hidden>
+          <button type="button" class="btn btn--small btn--toggle" id="btn-sound" aria-pressed="false" hidden>
           <svg class="icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path class="icon-waves" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
           <span class="btn-text">Sound off</span>
         </button>
-        <button type="button" class="btn btn--small btn--toggle" id="btn-tilt" aria-pressed="false" title="Tilt the device to turn gravity" hidden>
+          <button type="button" class="btn btn--small btn--toggle" id="btn-tilt" aria-pressed="false" title="Tilt the device to turn gravity" hidden>
           <svg class="icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><rect x="7.5" y="3" width="9" height="18" rx="2" transform="rotate(-18 12 12)" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
           <span class="btn-text">Tilt to pour</span>
         </button>
+          </div>
+          <dl class="readouts" id="readouts" aria-label="Live numbers" hidden></dl>
+          <div class="bitcheck" id="bitcheck" role="status" aria-live="polite" hidden></div>
+        </div>
       </div>
-
-      <div class="ctl" id="ctl-tools" hidden></div>
-      <div class="ctl ctl--scene" id="ctl-scene" hidden></div>
-      <div class="ctl" id="ctl-actions" hidden></div>
-      <div class="ctl" id="ctl-inside" hidden></div>
-      <dl class="readouts" id="readouts" aria-label="Live numbers" hidden></dl>
-      <div class="bitcheck" id="bitcheck" role="status" aria-live="polite" hidden></div>
-
-      <button type="button" class="btn btn--more" id="btn-more" aria-expanded="false" aria-controls="ctl-params" hidden>More settings</button>
-      <div class="params" id="ctl-params" hidden></div>
-      <div class="ctl" id="ctl-quality" hidden></div>
-
-      <p class="keys" aria-hidden="true"><kbd>Space</kbd> pause <kbd>R</kbd> reset <kbd>.</kbd> step</p>
     </div>
 
-    <!-- Live charts and equation cards, filled by proof.js. Below the canvas on a
-         laptop and below the controls on a phone, so they never cover it. -->
-    <details class="proof" id="proof" open hidden>
-      <summary class="proof-summary">
-        <span class="proof-title">Live proof</span>
-        <span class="proof-sub">measured against the reference, as it runs</span>
-      </summary>
-      <div class="proof-body">
-        <div class="charts" id="charts" hidden></div>
-        <div class="equations" id="equations" hidden></div>
-      </div>
+    <p class="keys" aria-hidden="true"><kbd>Space</kbd> pause <kbd>R</kbd> reset <kbd>.</kbd> one step, while paused</p>
+
+    <!-- The full proof: every chart, the equations and every check. -->
+    <details class="fold" id="proof" hidden>
+      <summary><span class="fold-title">All charts</span> <span class="fold-sub">measured against the reference, as it runs</span></summary>
+      <div class="fold-body"><div class="charts" id="charts" hidden></div></div>
+    </details>
+    <details class="fold" id="equations-fold" hidden>
+      <summary><span class="fold-title">Equations</span> <span class="fold-sub" id="equations-sub"></span></summary>
+      <div class="fold-body"><div class="equations" id="equations" hidden></div></div>
+    </details>
+    <details class="fold" id="checks-fold" hidden>
+      <summary><span class="fold-title" id="checks-title">All checks</span> <span class="fold-sub" id="checks-sub"></span></summary>
+      <div class="fold-body" id="checks"></div>
     </details>
   </section>
 

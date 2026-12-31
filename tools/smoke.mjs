@@ -15,8 +15,9 @@
 //   - on the laptop: tries every tool, every action and every scene (once
 //     per demo, not per quality level); checks that there is one "Inside view"
 //     chip per overlay parameter of the demo's info and that each one toggles;
-//     that the "Live proof" strip shows when the demo has charts or equations
-//     and that every chart on it has ink; and that the About panel's "See it
+//     that the small chart shows without a click when the demo has charts, that
+//     "All charts" opens every chart, that each has ink, and that the equations
+//     fold shows when there are equations; that Escape closes "More"; and that the About panel's "See it
 //     measured" links open their test scenes;
 //   - saves screenshots in build/shots/ (<case>.png, <case>-phone.png, ...).
 // The bare URL opens the landing page, checked once for each viewport: one card
@@ -257,10 +258,10 @@ const SNAPSHOT = `(() => {
         status: $('status').hidden ? '' : $('status').textContent,
         poster: !$('poster').classList.contains('is-hidden'),
         canvas: { x: r.left, y: r.top, w: r.width, h: r.height, bw: c.width, bh: c.height },
-        tools: texts('#ctl-tools button'),
+        tools: texts('#ctl-tools button, #ctl-tools-more button'),
         scenes: [...document.querySelectorAll('#ctl-scene-select option')].map((o) => ({ value: o.value, name: o.textContent })),
         actions: texts('#ctl-actions button'),
-        params: document.querySelectorAll('#ctl-params .param').length,
+        params: document.querySelectorAll('#ctl-knobs .param, #ctl-params .param').length,
         quality: [...document.querySelectorAll('#ctl-quality button')].map((b) => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')),
         readouts: [...document.querySelectorAll('#readouts .readout')].map((e) => e.querySelector('dt').textContent + ' ' + e.querySelector('dd').textContent),
         hashes: [...document.querySelectorAll('#readouts .readout--hash')].map((e) => ({ title: e.title, text: e.querySelector('dd').textContent })),
@@ -317,6 +318,26 @@ function centreOf(page, selector) {
     })()`);
 }
 
+/**
+ * Open the "More" panel with a click (a tap on a touch screen), as a visitor
+ * does: the chips, "Share link" and "Tilt" are behind it.
+ * @param {Page} page
+ * @param {boolean} [touch]
+ */
+async function openMore(page, touch = false) {
+    if (await page.evaluate(`!document.getElementById('drawer').hidden`)) return;
+    const at = await centreOf(page, '#btn-more');
+    if (!at) throw new Error('the "More" button has no box');
+    if (touch) await page.touchTap(at.x, at.y);
+    else await page.mouseClick(at.x, at.y);
+    if (!await page.waitFor(`() => !document.getElementById('drawer').hidden &&
+        document.getElementById('btn-more').getAttribute('aria-expanded') === 'true'`, 5000)) {
+        throw new Error('"More" did not open');
+    }
+    // The panel scrolls itself into view, smoothly.
+    await delay(600);
+}
+
 /* ---- Checks of one loaded demo --------------------------------------------------- */
 
 /** Hash readouts show every digit: "64-bit hash" means 16 hexadecimal digits. */
@@ -343,6 +364,7 @@ function hashFailures(snap, demo) {
  */
 async function insideFailures(page, info) {
     const out = [];
+    await openMore(page);
     const want = info.params.filter((p) => p.overlay && p.id !== info.tool_param).map((p) => p.name);
     const chips = await page.evaluate(`[...document.querySelectorAll('#ctl-inside .chip')].map((b) => b.textContent.trim())`);
     if (chips.length !== want.length || chips.some((c, i) => c !== want[i])) {
@@ -363,27 +385,63 @@ async function insideFailures(page, info) {
         }
         if (states.join() !== want) out.push(`chip "${chips[i]}" went ${states.join(' then ')} from ${first} (want ${want.replace(',', ' then ')})`);
     }
+    // Escape closes the panel and gives the focus back to "More".
+    const closed = await page.evaluate(`(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        return document.getElementById('drawer').hidden && document.activeElement === document.getElementById('btn-more') &&
+            document.getElementById('btn-more').getAttribute('aria-expanded') === 'false';
+    })()`);
+    if (!closed) out.push('Escape did not close "More" and focus its button');
     await page.evaluate(`window.scrollTo({ top: 0, behavior: 'instant' })`);
     return out;
 }
 
 /**
- * The live proof strip: shown when the info has charts or equations; every
- * chart shown has ink in a series colour. Returns failures and how many
- * charts were checked.
+ * The live proof: the small chart is always there when the info has charts, and
+ * has ink; a click on "All charts" opens the fold with every chart, each with
+ * ink in a series colour; the equations have their own fold. Returns failures
+ * and how many charts were checked.
  * @param {Page} page
  * @param {any} info
  * @param {string} where
  */
 async function proofFailures(page, info, where) {
     const out = [];
-    const wantStrip = info.charts.length > 0 || info.equations.length > 0;
-    const shown = await page.evaluate(`(() => {
-        const p = document.getElementById('proof');
+    const wantStrip = info.charts.length > 0;
+    const has = (id) => page.evaluate(`(() => {
+        const p = document.getElementById(${JSON.stringify(id)});
         return !p.hidden && p.getBoundingClientRect().height > 0;
     })()`);
-    if (shown !== wantStrip) out.push(`${where}: live proof strip ${shown ? 'shown' : 'hidden'}, info has ${info.charts.length} charts and ${info.equations.length} equations`);
+    const shown = await has('proof');
+    if (shown !== wantStrip) out.push(`${where}: "All charts" fold ${shown ? 'shown' : 'hidden'}, info has ${info.charts.length} charts`);
+    const equations = await has('equations-fold');
+    if (equations !== info.equations.length > 0) out.push(`${where}: equations fold ${equations ? 'shown' : 'hidden'}, info has ${info.equations.length} equations`);
+    const small = await has('mini');
+    if (small !== wantStrip) out.push(`${where}: small chart ${small ? 'shown' : 'hidden'}, info has ${info.charts.length} charts`);
     if (!shown) return { failures: out, charts: 0 };
+    if (small) {
+        // Without any click: the small chart draws as the demo runs.
+        await page.evaluate(`document.getElementById('mini').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+        await delay(900);
+        const c = await page.evaluate(`(() => {
+            const el = document.querySelector('#mini-plot:not([hidden]) .chart:not([hidden]) canvas');
+            if (!el) return null;
+            const c = el.getBoundingClientRect();
+            return { x: c.left + scrollX, y: c.top + scrollY, w: c.width, h: c.height };
+        })()`);
+        if (!c) out.push(`${where}: the small chart has no chart in it`);
+        else {
+            let ink = 0;
+            for (let k = 0; k < 6 && ink < 30; k++) {
+                if (k) await delay(1000);
+                ink = inkPixels(decodePng(await page.screenshot({ x: Math.round(c.x), y: Math.round(c.y), width: Math.floor(c.w), height: Math.floor(c.h) })));
+            }
+            if (ink < 30) out.push(`${where}: the small chart has no ink (${ink} pixels in a series colour)`);
+        }
+        const at = await centreOf(page, '#btn-charts');
+        if (at) await page.mouseClick(at.x, at.y);
+        if (!await page.evaluate(`document.getElementById('proof').open`)) out.push(`${where}: "All charts" did not open the fold`);
+    }
     // On screen, so it draws; it then gets a few chart refreshes.
     await page.evaluate(`document.getElementById('proof').scrollIntoView({ block: 'start', behavior: 'instant' })`);
     await delay(900);
@@ -598,7 +656,7 @@ async function runCase(cdp, baseUrl, tc, vp) {
 
             for (let i = 0; i < snap.tools.length; i++) {
                 page.step = `tool ${snap.tools[i]}`;
-                await page.evaluate(`document.querySelectorAll('#ctl-tools button')[${i}].click()`);
+                await page.evaluate(`document.querySelectorAll('#ctl-tools button, #ctl-tools-more button')[${i}].click()`);
                 await page.mouseDrag(x1, yMid - clip.height * 0.2, x0, yMid + clip.height * 0.1, 10);
                 await delay(250);
                 result.explored.push(page.step);
@@ -785,6 +843,7 @@ function shareCase(cdp, baseUrl) {
         const before = await page.evaluate(`({ scene: document.getElementById('ctl-scene-select').value,
             p4: document.getElementById('param-4').value, p5: document.getElementById('param-5').value })`);
         page.step = 'share';
+        await openMore(page);
         const at = await centreOf(page, '#btn-share');
         await page.mouseClick(at.x, at.y);
         const link = await page.waitFor(`() => /[?&]p4=/.test(location.hash) ? location.href : ''`, 5000);
@@ -893,11 +952,12 @@ function tiltCase(cdp, baseUrl) {
         url.hash = 'circles';
         await navigate(page, url.href);
         if (await page.waitFor(READY, LOAD_TIMEOUT) !== 'ready') throw new Error('circles did not load');
+        await openMore(page, true);
         const visible = await page.evaluate(`!document.getElementById('btn-tilt').hidden`);
         if (!visible) throw new Error('no "Tilt" button on the phone');
         // The slider that tilt steers: a range in degrees named for gravity's direction.
         const slider = await page.evaluate(`(() => {
-            for (const p of document.querySelectorAll('#ctl-params .param--range')) {
+            for (const p of document.querySelectorAll('#ctl-knobs .param--range, #ctl-params .param--range')) {
                 const label = p.querySelector('label').textContent;
                 if (/tilt|gravity direction/i.test(label)) return p.querySelector('input').id;
             }

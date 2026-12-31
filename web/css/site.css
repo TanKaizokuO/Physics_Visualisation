@@ -218,7 +218,9 @@
 .stage,
 .chart,
 .screen,
-.led {
+.led,
+.mini,
+.result {
     --ink: var(--led-ink);
     --mute: var(--led-mute);
     --edge: var(--led-edge);
@@ -238,7 +240,8 @@
 :root,
 [data-demo],
 .stage,
-.chart {
+.chart,
+.mini {
     --c-soft: color-mix(in srgb, var(--c) 14%, transparent);
 }
 
@@ -521,15 +524,76 @@ kbd:first-child {
     --c: var(--d-water);
 }
 
-/* ---- Hero: stage and controls ---------------------------------------------- */
+/* ---- The demo console: title, readout, stage, chart, controls ---------------- */
 
+/* One column in reading order; the laptop layout is under "Layouts". */
 .bench {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-        scroll-margin-top: calc(var(--scroll-gap));
+    gap: 12px;
 }
 
+.deck-title {
+    align-self: center;
+    min-width: 0;
+}
+
+.demo-title {
+    color: var(--c);
+    font-size: clamp(28px, 3.4vw, 34px);
+    font-weight: 800;
+}
+
+.demo-blurb {
+    max-width: 46ch;
+    margin: 4px 0 0;
+    color: var(--mute);
+}
+
+/* The lit headline readout. */
+.headline {
+    min-width: 0;
+    min-height: 112px;
+    padding: 10px 14px;
+    border: 2px solid var(--led-edge);
+    border-radius: 16px;
+}
+
+.headline .led-what {
+    font-size: 12.5px;
+}
+
+.headline .led-value {
+    font-size: 30px;
+    line-height: 1.15;
+}
+
+.headline .verdict {
+    padding: 3px 9px;
+    font-size: 13px;
+}
+
+.headline .gauge {
+    height: 8px;
+    margin: 5px 0 3px;
+}
+
+.headline.is-fail .led-value,
+.headline.is-fail .led-limit {
+    color: var(--fail);
+}
+
+.headline.is-fail .gauge i {
+    background: var(--fail);
+}
+
+.led-level {
+    justify-self: end;
+    color: var(--mute);
+    font-size: var(--fs-xs);
+}
+
+/* The screen in its bezel. */
 .stage {
     position: relative;
     width: 100%;
@@ -538,9 +602,10 @@ kbd:first-child {
     /* A phone must always keep somewhere to scroll (TCH-2). */
     max-height: 65vh;
     overflow: hidden;
-    border: 1px solid var(--edge);
-    border-radius: var(--r-md);
+    border: 7px solid var(--led);
+    border-radius: var(--r-lg);
     background: #07090c;
+    box-shadow: 0 0 0 2px var(--c);
     scroll-margin-top: calc(var(--scroll-gap));
     user-select: none;
     -webkit-user-select: none;
@@ -551,26 +616,6 @@ kbd:first-child {
     .stage {
         max-height: 65svh;
     }
-}
-
-/* Corner marks, like the frame of an instrument screen. */
-.stage::after {
-    content: "";
-    position: absolute;
-    inset: 8px;
-    z-index: 3;
-    pointer-events: none;
-    --c: color-mix(in srgb, var(--c) 38%, transparent);
-    background:
-        linear-gradient(var(--c), var(--c)) top left / 14px 1px,
-        linear-gradient(var(--c), var(--c)) top left / 1px 14px,
-        linear-gradient(var(--c), var(--c)) top right / 14px 1px,
-        linear-gradient(var(--c), var(--c)) top right / 1px 14px,
-        linear-gradient(var(--c), var(--c)) bottom left / 14px 1px,
-        linear-gradient(var(--c), var(--c)) bottom left / 1px 14px,
-        linear-gradient(var(--c), var(--c)) bottom right / 14px 1px,
-        linear-gradient(var(--c), var(--c)) bottom right / 1px 14px;
-    background-repeat: no-repeat;
 }
 
 .stage-canvas {
@@ -608,55 +653,14 @@ kbd:first-child {
     z-index: 2;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-    align-items: flex-start;
-    padding: 14px 18px;
+    justify-content: flex-end;
+    align-items: center;
+    padding: 12px;
     pointer-events: none;
-    /* A scrim, so the lede stays readable over bright fields (ripples). */
-    background: linear-gradient(rgba(5, 7, 9, 0.7), rgba(5, 7, 9, 0) 84px);
-}
-
-.lede {
-    max-width: min(62ch, 100%);
-    margin: 0;
-    color: rgba(230, 233, 238, 0.88);
-    font-size: 14px;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
-}
-
-.lede-name {
-    display: block;
-    margin-bottom: 1px;
-    color: var(--c);
-    font-family: var(--mono);
-    font-size: 11px;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-}
-
-.lede-name::before {
-    content: "";
-    display: inline-block;
-    width: 6px;
-    height: 6px;
-    margin-right: 8px;
-    border-radius: 50%;
-    background: var(--c);
-    vertical-align: 1px;
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 18%, transparent);
-    animation: pulse 2.4s ease-in-out infinite;
-}
-
-.lede-text {
-    display: block;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
 }
 
 .hint {
-    align-self: center;
-    margin: 0 0 4px;
+    margin: 0;
     padding: 7px 14px;
     border: 1px solid rgba(255, 255, 255, 0.09);
     border-radius: 999px;
@@ -677,7 +681,7 @@ kbd:first-child {
 .stage-status {
     position: absolute;
     left: 50%;
-    bottom: 16px;
+    top: 16px;
     z-index: 4;
     margin: 0;
     padding: 6px 12px 6px 28px;
@@ -690,6 +694,27 @@ kbd:first-child {
     font-size: 12px;
     letter-spacing: 0.04em;
     white-space: nowrap;
+}
+
+.stage-status,
+.stage-paused {
+    border-color: var(--c);
+}
+
+.stage-paused {
+    position: absolute;
+    left: 12px;
+    top: 12px;
+    z-index: 4;
+    margin: 0;
+    padding: 4px 12px;
+    border: 1px solid var(--c);
+    border-radius: 999px;
+    background: rgba(10, 13, 17, 0.86);
+    color: var(--c);
+    font: 700 12px var(--mono);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
 }
 
 .stage-status::before {
@@ -739,9 +764,9 @@ kbd:first-child {
     width: min(540px, calc(100% - 28px));
     padding: 14px 16px;
     transform: translateX(-50%);
-    border: 1px solid var(--edge);
+    border: 1px solid var(--c);
     border-radius: var(--r-md);
-    background: rgba(8, 10, 13, 0.9);
+    background: rgba(8, 10, 13, 0.92);
     -webkit-backdrop-filter: blur(6px);
     backdrop-filter: blur(6px);
 }
@@ -850,28 +875,211 @@ kbd:first-child {
     white-space: nowrap;
 }
 
-/* ---- Control panel ----------------------------------------------------------- */
+/* ---- Controls: the strip under the stage, and "More" -------------------------- */
 
 .panel {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
     min-width: 0;
-    padding: 14px;
-    border: 1px solid var(--edge);
-    border-radius: var(--r-md);
-    background: var(--sunk);
     outline: none;
-}
-
-/* The panel scrolls on laptops (max-height): its parts keep their size, so
- * none is squeezed and clipped (the readouts hide their overflow). */
-.panel > * {
-    flex-shrink: 0;
 }
 
 .panel.is-idle .readouts {
     opacity: 0.5;
+}
+
+/* Tools, knobs, playback: three rows on a phone, one on a laptop. */
+.strip {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+}
+
+.rounds,
+.ctl--transport,
+.knobs {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+}
+
+.knobs {
+    gap: 18px;
+}
+
+/* A round tool button: the icon is the disc, the name stands under it. */
+.round {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    min-width: 52px;
+    max-width: 84px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-md);
+    background: transparent;
+    color: var(--mute);
+    font-size: var(--fs-xs);
+    line-height: 1.2;
+    text-align: center;
+    cursor: pointer;
+}
+
+.round .icon {
+    width: 46px;
+    height: 46px;
+    padding: 12px;
+    border: 2px solid var(--edge);
+    border-radius: 50%;
+    background: var(--sunk);
+    box-shadow: 0 3px 0 var(--edge);
+    color: var(--ink);
+}
+
+.round:hover:not(:disabled) {
+    color: var(--ink);
+}
+
+.round:hover:not(:disabled) .icon {
+    border-color: var(--c);
+}
+
+.round:active:not(:disabled) .icon {
+    transform: translateY(2px);
+    box-shadow: 0 1px 0 var(--edge);
+}
+
+.round:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+}
+
+.round[aria-pressed="true"],
+.round[aria-expanded="true"] {
+    color: var(--ink);
+    font-weight: 800;
+}
+
+.round[aria-pressed="true"] .icon,
+.round[aria-expanded="true"] .icon,
+#btn-pause.is-paused .icon {
+    border-color: var(--c);
+    background: var(--c);
+    color: var(--on-c);
+}
+
+/* The tool in use is behind "More". */
+.round.has-active .icon {
+    border-color: var(--c);
+    border-style: dashed;
+}
+
+/* A knob: a dial drawn around a real, unseen range input. */
+.knob {
+    align-items: center;
+    width: 92px;
+    gap: 3px;
+    text-align: center;
+}
+
+.knob-dial {
+    position: relative;
+    width: 52px;
+    height: 52px;
+    cursor: ns-resize;
+    touch-action: none;
+}
+
+.range.knob-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.knob-face {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: conic-gradient(from 225deg, var(--c) calc(var(--turn, 0) * 270deg), var(--track) 0 270deg, transparent 0);
+}
+
+.knob-face::before {
+    content: "";
+    position: absolute;
+    inset: 6px;
+    border-radius: 50%;
+    background: var(--sunk);
+    box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+.knob-face::after {
+    content: "";
+    position: absolute;
+    left: calc(50% - 1.5px);
+    top: 10px;
+    width: 3px;
+    height: 16px;
+    border-radius: 2px;
+    background: var(--ink);
+    transform-origin: 50% 100%;
+    transform: rotate(calc(var(--turn, 0) * 270deg - 135deg));
+}
+
+.knob-input:focus-visible + .knob-face {
+    outline: 3px solid var(--c);
+    outline-offset: 2px;
+}
+
+.knob .param-head {
+    display: contents;
+}
+
+.param.knob label {
+    font-family: var(--body);
+    font-size: var(--fs-xs);
+    line-height: 1.25;
+    letter-spacing: normal;
+    text-transform: none;
+}
+
+.drawer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 14px 24px;
+    margin-top: 14px;
+    padding: 14px;
+    border: 1px solid var(--edge);
+    border-radius: var(--r-md);
+    background: var(--sunk);
+}
+
+.drawer:focus-visible {
+    outline-offset: -3px;
+}
+
+.drawer-head {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.drawer-title {
+    margin: 0;
+    font-weight: 800;
+}
+
+.drawer-col {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
 }
 
 .ctl {
@@ -883,11 +1091,6 @@ kbd:first-child {
 
 .ctl--transport {
     flex-direction: row;
-    gap: 8px;
-}
-
-.ctl--transport .btn {
-    flex: 1 1 0;
 }
 
 .ctl-label,
@@ -955,17 +1158,6 @@ kbd:first-child {
     cursor: not-allowed;
 }
 
-.btn--primary {
-    border-color: var(--c);
-    background: var(--c-soft);
-    color: var(--ink);
-}
-
-.btn--primary:hover:not(:disabled) {
-    border-color: var(--c);
-    background: color-mix(in srgb, var(--c) 20%, transparent);
-}
-
 .icon {
     flex: none;
 }
@@ -991,14 +1183,36 @@ kbd:first-child {
     font-size: 13.5px;
 }
 
-.btn--more {
-    width: 100%;
-    border-style: dashed;
-    background: transparent;
-    color: var(--ink);
+/* The tools behind "More". */
+.tool-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 12px 0 9px;
+    border: 1px solid var(--edge);
+    border-radius: 999px;
+    background: var(--shell);
+    font-size: 13px;
+    cursor: pointer;
 }
 
-/* Segmented buttons: tools, short choices, quality */
+.tool-pill .icon {
+    width: 16px;
+    height: 16px;
+}
+
+.tool-pill:hover {
+    border-color: var(--mute);
+}
+
+.tool-pill[aria-pressed="true"] {
+    border-color: var(--c);
+    background: var(--c-soft);
+    font-weight: 700;
+}
+
+/* Segmented buttons: short choices, quality */
 
 .seg {
     display: flex;
@@ -1417,70 +1631,148 @@ kbd:first-child {
     opacity: 0;
 }
 
-/* ---- Live proof: charts and equation cards ---------------------------------------- */
+/* ---- The small chart, and the folds with the full proof ------------------------ */
 
-.proof {
+.mini {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-width: 0;
+    padding: 6px 8px;
+    border: 2px solid var(--led-edge);
+    border-radius: 16px;
+    background: var(--led);
+    cursor: pointer;
+}
+
+.mini:hover {
+    border-color: var(--c);
+}
+
+.mini-plot {
+    display: block;
+}
+
+.mini-plot .chart {
+    gap: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+
+.mini-plot .chart-title {
+    overflow: hidden;
+    font-size: var(--fs-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mini-plot .chart-head {
+    flex-wrap: nowrap;
+}
+
+.mini-plot .chart-head .chart-title {
+    min-width: 0;
+}
+
+.mini-plot .chart-canvas {
+    height: 62px;
+}
+
+.mini-none {
+    margin: auto;
+    color: var(--mute);
+    font-size: var(--fs-xs);
+}
+
+.mini-plot:not([hidden]) ~ .mini-none {
+    display: none;
+}
+
+.mini-open {
+    align-self: flex-end;
+    padding: 0 2px;
+    border: 0;
+    background: none;
+    color: var(--c);
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.fold {
     min-width: 0;
     border: 1px solid var(--edge);
     border-radius: var(--r-md);
     background: var(--sunk);
 }
 
-.proof-summary {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px 12px;
+.fold summary {
     padding: 11px 14px;
+    border-radius: var(--r-md);
     cursor: pointer;
-    list-style: none;
-    user-select: none;
-    -webkit-user-select: none;
 }
 
-.proof-summary::-webkit-details-marker {
-    display: none;
+.fold-title {
+    font-weight: 800;
 }
 
-.proof-summary::before {
-    content: "";
-    align-self: center;
-    width: 7px;
-    height: 7px;
-    margin-right: 2px;
-    border-right: 1.5px solid var(--mute);
-    border-bottom: 1.5px solid var(--mute);
-    transform: rotate(-45deg);
-    transition: transform 0.15s ease;
-}
-
-.proof[open] > .proof-summary::before {
-    transform: rotate(45deg);
-}
-
-.proof-title {
-    color: var(--c);
-    font-family: var(--mono);
-    font-size: 11px;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-}
-
-.proof-sub {
+.fold-sub {
+    margin-left: 6px;
     color: var(--mute);
     font-size: 13px;
 }
 
-.proof-body {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
+.fold-body {
     padding: 0 14px 14px;
+}
+
+.checks-scroll {
+    overflow-x: auto;
+}
+
+.checks {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.checks th,
+.checks td {
+    padding: 6px 10px 6px 0;
+    border-bottom: 1px solid var(--edge);
+    text-align: left;
+    vertical-align: top;
+}
+
+.checks td:first-child {
+    min-width: 180px;
+}
+
+.checks td.num,
+.checks td:last-child {
+    white-space: nowrap;
+}
+
+.checks .is-pass {
+    color: var(--pass);
+    font-weight: 700;
+}
+
+.checks .is-fail {
+    color: var(--fail);
+    font-weight: 700;
+}
+
+.checks-note {
+    margin: 10px 0 0;
+    color: var(--mute);
+    font-size: var(--fs-xs);
 }
 
 .charts {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
     gap: 10px;
 }
 
@@ -1557,7 +1849,7 @@ kbd:first-child {
 
 .equations {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
     gap: 10px;
 }
 
@@ -2013,9 +2305,9 @@ kbd:first-child {
 .result {
     align-self: start;
     padding: 16px 18px;
-    border: 1px solid var(--edge);
-    border-radius: var(--r-md);
-    background: var(--sunk);
+    border: 2px solid var(--led-edge);
+    border-radius: 16px;
+    background: var(--led);
 }
 
 .result-kicker {
@@ -2192,29 +2484,35 @@ kbd:first-child {
 
 /* ---- Layouts ------------------------------------------------------------------------- */
 
-/* Phones and narrow windows: one column, settings behind "More". */
-@media (max-width: 999px) {
-    .params:not(.is-open) {
-        display: none;
+/* Phones and narrow windows: "More" is a sheet from the bottom edge. */
+@media (max-width: 899px) {
+    .drawer {
+        position: fixed;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 50;
+        max-height: 62vh;
+        max-height: 62svh;
+        margin: 0;
+        padding: 0 16px calc(16px + env(safe-area-inset-bottom));
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        border-color: var(--c);
+        border-radius: var(--r-xl) var(--r-xl) 0 0;
+        box-shadow: 0 -12px 30px var(--shadow);
     }
 
-    /* One scrolling row; its right edge fades, so tools past the edge show
-     * that there are more, and the end padding lets the last one scroll clear. */
-    .seg--tools {
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        scrollbar-width: none;
-        padding-inline-end: 28px;
-        -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
-        mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+    .drawer-head {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        padding: 10px 0 6px;
+        background: var(--sunk);
     }
 
-    .seg--tools::-webkit-scrollbar {
-        display: none;
-    }
-
-    .seg--tools .seg-btn {
-        flex: 1 0 auto;
+    .mini-plot .chart-canvas {
+        height: 54px;
     }
 }
 
@@ -2269,33 +2567,17 @@ kbd:first-child {
     }
 
     .stage {
-        border-radius: 8px;
+        border-width: 5px;
+        border-radius: var(--r-md);
     }
 
     .stage-overlay {
-        padding: 10px 12px;
-        background: linear-gradient(rgba(5, 7, 9, 0.7), rgba(5, 7, 9, 0) 44px);
-    }
-
-    .lede {
-        font-size: 13px;
-    }
-
-    /* The stage is short on a phone: keep only the demo's name over it (the
-     * summary is in the picker and the About panel) and a smaller hint. */
-    .lede-text {
-        display: none;
+        padding: 8px;
     }
 
     .hint {
-        margin: 0;
         padding: 5px 11px;
         font-size: 12px;
-    }
-
-    .panel {
-        gap: 12px;
-        padding: 12px;
     }
 
     .readouts {
@@ -2303,43 +2585,61 @@ kbd:first-child {
     }
 }
 
-/* Laptops and up: the canvas beside a sticky panel; every setting shown. */
-@media (min-width: 1000px) {
+/* Laptops and up: title, chart and readout in one row over a wide stage. */
+@media (min-width: 900px) {
     .bench {
-        grid-template-columns: minmax(0, 1fr) 300px;
-        /* The tall panel spans both rows; its extra height goes to the second,
-         * so the live proof stays right under the canvas. */
-        grid-template-rows: auto 1fr;
-        align-items: start;
-        gap: 16px;
+        grid-template-columns: minmax(0, 1fr) 236px 360px;
     }
 
-    .stage {
-        max-height: min(80vh, 860px);
+    .bench > * {
+        grid-column: 1 / -1;
     }
 
-    .panel {
-        position: sticky;
-        top: calc(var(--scroll-gap));
-        grid-column: 2;
-        grid-row: 1 / span 2;
-        max-height: calc(100vh - 28px);
-        overflow-y: auto;
-        scrollbar-width: thin;
-    }
-
-    /* The live proof sits under the canvas, beside the controls. */
-    .stage {
+    .bench > .deck-title {
         grid-column: 1;
         grid-row: 1;
     }
 
-    .proof {
-        grid-column: 1;
-        grid-row: 2;
+    .bench > .headline {
+        grid-column: 3;
+        grid-row: 1;
     }
 
-    .btn--more {
+    .bench > .mini {
+        grid-column: 2;
+        grid-row: 1;
+    }
+
+    /* Leave room for the readout above and the controls below. */
+    .stage {
+        max-height: max(360px, min(640px, 100vh - 390px));
+    }
+
+    .strip {
+        flex-direction: row;
+        justify-content: space-between;
+        align-items: flex-start;
+    }
+
+    .ctl--tools,
+    .ctl--transport {
+        flex: 1 1 0;
+    }
+
+    .rounds {
+        justify-content: flex-start;
+    }
+
+    .ctl--transport {
+        justify-content: flex-end;
+        margin-left: auto;
+    }
+
+    .drawer {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .drawer-head {
         display: none;
     }
 
@@ -2353,6 +2653,7 @@ kbd:first-child {
 @media (pointer: coarse) {
     .btn,
     .pill,
+    .tool-pill,
     .tabs [role="tab"] {
         min-height: 44px;
     }
@@ -2371,15 +2672,6 @@ kbd:first-child {
 @keyframes spin {
     to {
         transform: rotate(360deg);
-    }
-}
-
-@keyframes pulse {
-    0%, 100% {
-        box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 18%, transparent);
-    }
-    50% {
-        box-shadow: 0 0 0 5px color-mix(in srgb, var(--c) 5%, transparent);
     }
 }
 

@@ -1,10 +1,9 @@
 /**
- * @file "Live proof": the strip under the stage with the frame's charts and
- * the demo's equation cards (shared/demo.h, "charts" and "equations").
+ * @file "Live proof": the small chart that is always beside the stage, the
+ * fold with every chart of the frame, and the fold with the demo's equation
+ * cards (shared/demo.h, "charts" and "equations").
  *
- * It sits below the canvas on a laptop and below the controls on a phone, so
- * it never covers the simulation. It can be folded away, and draws nothing
- * while folded or scrolled off screen.
+ * Each part draws only while it is on screen, and a fold only while open.
  */
 import { ChartPanel } from './charts.js';
 import { h, formatNumber } from './ui.js';
@@ -16,46 +15,63 @@ const VALUE_INTERVAL_MS = 250;
 
 export class ProofPanel {
     /**
-     * @param {{root: HTMLDetailsElement, charts: HTMLElement, equations: HTMLElement}} els
+     * @param {{root: HTMLDetailsElement, charts: HTMLElement, mini: HTMLElement, miniPlot: HTMLElement,
+     *          eqRoot: HTMLDetailsElement, eqSub: HTMLElement, equations: HTMLElement}} els
      * @param {() => void} requestDraw  ask the loop for one more frame (while paused)
      */
     constructor(els, requestDraw) {
         this.els = els;
         this.requestDraw = requestDraw;
         this.charts = new ChartPanel(els.charts);
+        this.miniChart = new ChartPanel(els.miniPlot, true);
         /** @type {{el: HTMLElement, index: number, unit: string, text: string}[]} */
         this.values = [];
-        this.visible = false;
+        /** @type {Set<Element>} the parts on screen */
+        this.seen = new Set();
         this.lastChart = -Infinity;
         this.lastValues = -Infinity;
         /** @type {import('./runtime.js').DemoInfo | null} */
         this.info = null;
 
-        new IntersectionObserver((entries) => {
-            for (const en of entries) this.visible = en.isIntersecting;
-            if (this.visible) this.kick();
-        }, { threshold: 0 }).observe(els.root);
+        const watch = new IntersectionObserver((entries) => {
+            let came = false;
+            for (const en of entries) {
+                if (en.isIntersecting) {
+                    this.seen.add(en.target);
+                    came = true;
+                } else this.seen.delete(en.target);
+            }
+            if (came) this.kick();
+        }, { threshold: 0 });
+        for (const el of [els.mini, els.root, els.eqRoot]) watch.observe(el);
         els.root.addEventListener('toggle', () => this.kick());
+        els.eqRoot.addEventListener('toggle', () => this.kick());
     }
 
-    /** @private Draw soon: the strip just came into view or was opened. */
+    /** @private Draw soon: a part just came into view or was opened. */
     kick() {
         this.lastChart = -Infinity;
         this.lastValues = -Infinity;
         if (this.info) this.requestDraw();
     }
 
-    /** True when there is something to draw and someone to see it. */
-    get live() {
-        return this.visible && this.els.root.open && !this.els.root.hidden;
+    /** True when there is something to draw in this part and someone to see it. */
+    live(el) {
+        return this.seen.has(el) && !el.hidden && el.open !== false;
     }
 
     /** @param {import('./runtime.js').DemoInfo | null} info */
     attach(info) {
         this.info = info;
         this.charts.attach(info ? info.charts : []);
+        this.miniChart.attach(info ? info.charts : []);
         this.buildEquations(info);
-        this.els.root.hidden = !info || (info.charts.length === 0 && info.equations.length === 0);
+        const none = !info || info.charts.length === 0;
+        this.els.root.hidden = none;
+        this.els.mini.hidden = none;
+        const eqs = info ? info.equations.length : 0;
+        this.els.eqRoot.hidden = eqs === 0;
+        this.els.eqSub.textContent = eqs ? `${eqs} for ${info.name}` : '';
         this.lastChart = -Infinity;
     }
 
@@ -86,12 +102,14 @@ export class ProofPanel {
      * @param {boolean} running
      */
     frame(frame, now, running) {
-        if (!this.info || !this.live) return;
+        if (!this.info) return;
         if (this.charts.any && (!running || now - this.lastChart >= CHART_INTERVAL_MS)) {
-            this.lastChart = now;
-            this.charts.draw(frame);
+            const mini = this.live(this.els.mini), full = this.live(this.els.root);
+            if (mini || full) this.lastChart = now;
+            if (mini) this.miniChart.draw(frame);
+            if (full) this.charts.draw(frame);
         }
-        if (this.values.length && (!running || now - this.lastValues >= VALUE_INTERVAL_MS)) {
+        if (this.values.length && this.live(this.els.eqRoot) && (!running || now - this.lastValues >= VALUE_INTERVAL_MS)) {
             this.lastValues = now;
             this.showValues(frame);
         }

@@ -30,6 +30,7 @@
  * @property {string} commit
  * @property {string} file    which results file it came from
  * @property {{total: number, passed: number}} checks  every check in that file
+ * @property {Check[]} list  those checks, in the file's order
  */
 
 /**
@@ -65,27 +66,34 @@ export async function loadHeadline(demoId, variantId, signal) {
             continue; // missing or malformed: try the next file
         }
         const checks = data && Array.isArray(data.checks) ? data.checks : [];
-        const check = checks.find((c) => c && c.headline === true);
+        const list = checks.filter(Boolean).map(toCheck);
+        const check = list.find((c) => c.headline);
         if (check) {
             return {
-                check: {
-                    name: String(check.name || ''),
-                    measured: toNumber(check.measured),
-                    reference: toNumber(check.reference),
-                    error: toNumber(check.error),
-                    tolerance: toNumber(check.tolerance),
-                    unit: typeof check.unit === 'string' ? check.unit : '',
-                    pass: check.pass === true,
-                    headline: true,
-                },
+                check,
                 build: typeof data.build === 'string' ? data.build : '',
                 commit: typeof data.commit === 'string' ? data.commit : '',
                 file,
-                checks: { total: checks.length, passed: checks.filter((c) => c && c.pass === true).length },
+                checks: { total: list.length, passed: list.filter((c) => c.pass).length },
+                list,
             };
         }
     }
     return null;
+}
+
+/** A check as the page uses it, whatever the file left out. @returns {Check} */
+function toCheck(c) {
+    return {
+        name: String(c.name || ''),
+        measured: toNumber(c.measured),
+        reference: toNumber(c.reference),
+        error: toNumber(c.error),
+        tolerance: toNumber(c.tolerance),
+        unit: typeof c.unit === 'string' ? c.unit : '',
+        pass: c.pass === true,
+        headline: c.headline === true,
+    };
 }
 
 /** @param {unknown} v @returns {number|null} */

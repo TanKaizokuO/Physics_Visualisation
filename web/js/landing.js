@@ -5,10 +5,7 @@
  * WebAssembly.
  */
 import { loadHeadline, headlineText } from './results.js';
-import { h } from './ui.js';
-
-/** The limit mark sits at 80% of the bar, so a failing value can pass it. */
-const LIMIT_AT = 80;
+import { h, gauge, verdict } from './ui.js';
 
 /** The level whose result a card shows: the one that runs with a mouse. */
 const cardVariant = (d) => (d.defaultVariant ? d.defaultVariant.mouse : undefined);
@@ -24,17 +21,6 @@ function screen(d, lazy) {
             ? h('img', { src: d.poster, alt: '', width: 800, height: 450, loading: lazy ? 'lazy' : null, decoding: 'async' })
             : null);
 }
-
-/** The bar: how much of the allowed error the measured one uses. */
-function gauge(check) {
-    const bar = h('span', { class: 'gauge', 'aria-hidden': 'true' }, h('i'), h('u'));
-    const share = check.tolerance > 0 && check.error !== null ? Math.abs(check.error) / check.tolerance : 0;
-    // CSSOM writes are allowed by the CSP.
-    bar.style.setProperty('--fill', `${Math.min(100, share * LIMIT_AT)}%`);
-    return bar;
-}
-
-const verdict = (pass) => h('span', { class: pass ? 'verdict' : 'verdict verdict--fail' }, pass ? '✓ PASS' : '✕ FAIL');
 
 /** A card's result block: value, verdict, bar, what was measured, check count. */
 function cardResult(headline) {

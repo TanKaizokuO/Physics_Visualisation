@@ -46,7 +46,10 @@ const els = {
     stage: $('stage'),
     canvas: /** @type {HTMLCanvasElement} */ ($('view')),
     poster: /** @type {HTMLImageElement} */ ($('poster')),
-    ledeName: $('lede-name'),
+    paused: $('paused-label'),
+    drawer: $('drawer'),
+    more: /** @type {HTMLButtonElement} */ ($('btn-more')),
+    close: /** @type {HTMLButtonElement} */ ($('btn-close')),
     ledeText: $('lede-text'),
     hint: $('hint'),
     status: $('status'),
@@ -73,6 +76,16 @@ const aboutEls = {
     source: /** @type {HTMLAnchorElement} */ ($('about-source')),
     result: $('result'),
 };
+
+const resultEls = {
+    result: $('result'),
+    readout: $('headline'),
+    checksFold: /** @type {HTMLDetailsElement} */ ($('checks-fold')),
+    checksTitle: $('checks-title'),
+    checksSub: $('checks-sub'),
+    checks: $('checks'),
+};
+const proofFold = /** @type {HTMLDetailsElement} */ ($('proof'));
 
 /** Touch-primary device: phone defaults, touch parameter values, smaller buffer. */
 const touchScreen = matchMedia('(pointer: coarse)').matches;
@@ -210,12 +223,14 @@ const input = new PointerInput(els.canvas, {
 
 const controls = new Controls({
     tools: $('ctl-tools'),
+    toolsMore: $('ctl-tools-more'),
+    knobs: $('ctl-knobs'),
     scene: $('ctl-scene'),
     quality: $('ctl-quality'),
     actions: $('ctl-actions'),
     params: $('ctl-params'),
     inside: $('ctl-inside'),
-    more: /** @type {HTMLButtonElement} */ ($('btn-more')),
+    more: els.more,
     readouts: $('readouts'),
 }, {
     scene: (id) => loadScene(id),
@@ -244,8 +259,12 @@ const controls = new Controls({
 /* ---- Live proof, bit-for-bit check, autoplay, tilt, sound ----------------- */
 
 const proof = new ProofPanel({
-    root: /** @type {HTMLDetailsElement} */ ($('proof')),
+    root: proofFold,
     charts: $('charts'),
+    mini: $('mini'),
+    miniPlot: $('mini-plot'),
+    eqRoot: /** @type {HTMLDetailsElement} */ ($('equations-fold')),
+    eqSub: $('equations-sub'),
     equations: $('equations'),
 }, () => {
     // Even while running: the stage may scroll away in the same moment, and a
@@ -351,6 +370,8 @@ $('tabs').addEventListener('keydown', (e) => {
  */
 async function open(entry, opts = {}) {
     const token = ++state.token;
+    // A change of quality level is made inside "More": keep it open then.
+    if (state.entry !== entry) setDrawer(false);
     teardown();
     state.entry = entry;
     showView(entry.id);
@@ -361,7 +382,6 @@ async function open(entry, opts = {}) {
     if (entry.poster) els.poster.src = entry.poster;
     else els.poster.removeAttribute('src');
     els.poster.classList.toggle('is-hidden', !entry.poster);
-    els.ledeName.textContent = entry.title;
     els.ledeText.textContent = entry.blurb;
     els.canvas.setAttribute('aria-label', `Live simulation: ${entry.title}`);
     // If the manifest knows the world's shape, take it now, so the stage does
@@ -442,7 +462,6 @@ async function open(entry, opts = {}) {
     if (renderer) renderer.setDefaultView(w);
     setAspect((w.x1 - w.x0) / (w.y1 - w.y0));
 
-    els.ledeName.textContent = info.name || entry.title;
     els.ledeText.textContent = info.summary || entry.blurb;
     els.canvas.setAttribute('aria-label', `Live simulation: ${info.name || entry.title}. ${info.hint}`);
     setHint(toolHint(demo) || info.hint);
@@ -537,6 +556,7 @@ function teardown() {
     loop.resume('user');
     loop.resume('motion');
     els.play.hidden = true;
+    els.paused.hidden = true;
     setTransportEnabled(false);
 }
 
@@ -548,7 +568,7 @@ function loadResult(entry, variantId) {
     if (state.resultAbort) state.resultAbort.abort();
     const ac = new AbortController();
     state.resultAbort = ac;
-    renderResult(aboutEls.result, entry, variantId, ac.signal).catch((err) => {
+    renderResult(resultEls, entry, variantId, ac.signal).catch((err) => {
         if (!ac.signal.aborted) console.warn('results:', err);
     });
 }
@@ -763,6 +783,8 @@ function updatePauseButton() {
     const text = els.pause.querySelector('.btn-text');
     if (text) text.textContent = paused ? 'Play' : 'Pause';
     els.step.disabled = !paused || !state.demo;
+    // Held on the poster, the Play button says it already.
+    els.paused.hidden = !state.demo || !loop.isPausedBy('user');
 }
 
 /** @param {boolean} on */
@@ -770,6 +792,7 @@ function setTransportEnabled(on) {
     els.pause.disabled = !on;
     els.reset.disabled = !on;
     els.share.disabled = !on;
+    els.more.disabled = !on;
     if (!on) els.step.disabled = true;
     els.panel.classList.toggle('is-idle', !on);
 }
@@ -779,6 +802,50 @@ els.play.addEventListener('click', play);
 els.reset.addEventListener('click', restartScene);
 els.step.addEventListener('click', () => loop.step());
 els.retry.addEventListener('click', () => { if (state.retry) state.retry(); });
+
+/* ---- "More" and "All charts" ------------------------------------------------- */
+
+/**
+ * The panel behind "More": below the controls on a laptop, a sheet on a phone.
+ * @param {boolean} open
+ */
+function setDrawer(open) {
+    els.drawer.hidden = !open;
+    els.more.setAttribute('aria-expanded', String(open));
+}
+
+function closeDrawer() {
+    setDrawer(false);
+    els.more.focus({ preventScroll: true });
+}
+
+els.more.addEventListener('click', () => {
+    if (!els.drawer.hidden) {
+        closeDrawer();
+        return;
+    }
+    setDrawer(true);
+    els.drawer.focus({ preventScroll: true });
+    // Below the controls, bring the panel into view; as a sheet over the bottom
+    // of the screen, bring the stage up so it shows above the sheet.
+    const sheet = getComputedStyle(els.drawer).position === 'fixed';
+    (sheet ? els.stage : els.drawer).scrollIntoView({
+        block: sheet ? 'start' : 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth',
+    });
+});
+els.close.addEventListener('click', closeDrawer);
+document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || els.drawer.hidden) return;
+    e.preventDefault();
+    closeDrawer();
+});
+
+// A click anywhere on the small chart opens every chart; the button is the keyboard's way.
+$('mini').addEventListener('click', () => {
+    proofFold.open = true;
+    proofFold.querySelector('summary').focus({ preventScroll: true });
+    proofFold.scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+});
 
 /* ---- Autoplay --------------------------------------------------------------- */
 
@@ -1211,6 +1278,7 @@ function openHome(target) {
         state.variants = [];
         setStatus('');
         hideFallback();
+        setDrawer(false);
         els.notice.classList.remove('is-visible');
     }
     document.title = HOME_TITLE;

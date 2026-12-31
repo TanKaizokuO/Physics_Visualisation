@@ -119,7 +119,9 @@ function valueAt(f32, offset, count, x) {
 
 /** One chart on the page: a figure with its own canvas. */
 class ChartSlot {
-    constructor() {
+    /** @param {boolean} mini  the small chart: title and lines only */
+    constructor(mini) {
+        this.mini = mini;
         this.title = h('span', { class: 'chart-title' });
         this.keyMeasured = h('span', { class: 'chart-key chart-key--measured' });
         this.keyReference = h('span', { class: 'chart-key chart-key--reference' });
@@ -127,8 +129,8 @@ class ChartSlot {
         this.now = h('p', { class: 'chart-now num' });
         this.el = h('figure', { class: 'chart' },
             h('figcaption', { class: 'chart-head' }, this.title,
-                h('span', { class: 'chart-keys' }, this.keyMeasured, this.keyReference)),
-            this.canvas, this.now);
+                mini ? null : h('span', { class: 'chart-keys' }, this.keyMeasured, this.keyReference)),
+            this.canvas, mini ? null : this.now);
         this.ctx = this.canvas.getContext('2d');
         /** info index shown, or -1 */
         this.infoIndex = -1;
@@ -206,7 +208,9 @@ class ChartSlot {
             }
         }
 
-        const plotH = cssH - PAD_TOP - PAD_BOTTOM;
+        // The small chart has no x labels: the lines get the room.
+        const padBottom = this.mini ? 6 : PAD_BOTTOM;
+        const plotH = cssH - PAD_TOP - padBottom;
         const yt = niceTicks(y0, y1, Math.max(2, Math.floor(plotH / 28)));
         const yLabels = yt.values.map((v) => tickLabel(v, yt.step));
         let padLeft = 8;
@@ -238,7 +242,7 @@ class ChartSlot {
             const px = Math.round(X(v)) + 0.5;
             ctx.moveTo(px, PAD_TOP);
             ctx.lineTo(px, PAD_TOP + plotH);
-            ctx.fillText(tickLabel(v, xt.step), Math.min(Math.max(px, padLeft + 8), cssW - 12), PAD_TOP + plotH + 5);
+            if (!this.mini) ctx.fillText(tickLabel(v, xt.step), Math.min(Math.max(px, padLeft + 8), cssW - 12), PAD_TOP + plotH + 5);
         });
         ctx.stroke();
         ctx.strokeStyle = col.axis;
@@ -315,6 +319,7 @@ class ChartSlot {
 
         // Axis names, small, inside the corners of the plot, on a dark backing
         // so a line passing under them never hides them.
+        if (this.mini) return;
         ctx.font = FONT;
         const tag = (label, x, y, right) => {
             const w = ctx.measureText(label).width;
@@ -336,9 +341,13 @@ class ChartSlot {
  * as its frame has.
  */
 export class ChartPanel {
-    /** @param {HTMLElement} root */
-    constructor(root) {
+    /**
+     * @param {HTMLElement} root
+     * @param {boolean} [mini]  only the first chart, drawn small
+     */
+    constructor(root, mini = false) {
         this.root = root;
+        this.mini = mini;
         /** @type {ChartSlot[]} */
         this.slots = [];
         /** @type {import('./runtime.js').ChartInfo[]} */
@@ -372,9 +381,9 @@ export class ChartPanel {
             const c = frame.charts[i];
             if (c.kind !== DEMO_CHART_LINE) continue;
             const text = this.info[c.info];
-            if (!text) continue;
+            if (!text || (this.mini && shown === 1)) continue;
             if (shown >= this.slots.length) {
-                const slot = new ChartSlot();
+                const slot = new ChartSlot(this.mini);
                 this.slots.push(slot);
                 this.root.append(slot.el);
             }

@@ -5,12 +5,21 @@
  *
  * Nothing here knows a particular demo. A new demo needs no new page code.
  */
-import { loadHeadline, formatMeasured } from './results.js';
+import { loadHeadline, headlineText, formatMeasured } from './results.js';
 import { hashGroups, joinHash, hashHex } from './bitcheck.js';
 
 /** Where each demo's source lives; the demo id is appended. */
 export const SOURCE_BASE = 'https://github.com/TanKaizokuO/Physics_Visualisation/tree/main/demos/';
 const COMMIT_BASE = 'https://github.com/TanKaizokuO/Physics_Visualisation/commit/';
+
+/** The limit mark sits at 80% of a gauge, so a failing value can pass it. */
+const LIMIT_AT = 80;
+/** Tools shown as round buttons under the stage; the rest are behind "More". */
+const MAIN_TOOLS = 3;
+/** Sliders shown as knobs under the stage: the demo's first ones. */
+const MAIN_KNOBS = 2;
+/** Drag distance, in CSS pixels, that turns a knob from end to end. */
+const KNOB_DRAG_PX = 160;
 
 /** Speeds below this are shown in the warning colour (and trigger WAT-3). */
 export const SLOW_SPEED = 0.95;
@@ -38,6 +47,62 @@ export function h(tag, props = {}, ...children) {
     }
     return el;
 }
+
+/** Line icons for tool buttons, by what the tool's name says it does. */
+const TOOL_ICONS = [
+    [/erase/i, 'M5 15l8-9 6 5-7 8H9zM9 19h11M9 11l6 5'],
+    [/draw|wall/i, 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4'],
+    [/push/i, 'M4 12h13M12 7l5 5-5 5M20 5v14'],
+    [/pour/i, 'M5 4h9l-1.500 7h-6zM16 12v1M17 16v1M18 20v1'],
+    [/stir|rotate/i, 'M19 12a7 7 0 1 1-2.500-5.400M17 3v4h-4M12 11.500v1'],
+    [/cut/i, 'M7 5l10 12M17 5L7 17M7 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4M17 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4'],
+    [/explode/i, 'M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3M18 6l-3 3M9 15l-3 3'],
+    [/throw|fling|launch/i, 'M5 19L18 6M9 6h9v9'],
+    [/box/i, 'M5 5h14v14H5z'],
+    [/ball|mass/i, 'M12 19a7 7 0 1 0 0-14 7 7 0 0 0 0 14'],
+    [/drop/i, 'M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z'],
+    [/rope/i, 'M4 6c0 9 16 3 16 12M4 4v2M20 18v2'],
+    [/move/i, 'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3'],
+    [/attract/i, 'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6'],
+    [/deflate/i, 'M4 4l6 6M10 5v5H5M20 20l-6-6M14 19v-5h5'],
+    [/inflate/i, 'M10 10L4 4M4 9V4h5M14 14l6 6M20 15v5h-5'],
+    [/grab|hand|drag|pull|poke/i, 'M8 12V6a1.500 1.500 0 0 1 3 0v5V4.500a1.500 1.500 0 0 1 3 0V11V6a1.500 1.500 0 0 1 3 0v8c0 4-2 7-6 7-3 0-4-2-7-7 0-2 2-2 4 1'],
+];
+
+/** @param {string} name  a tool's name @returns {SVGElement} */
+function toolIcon(name) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'icon');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const path = document.createElementNS(ns, 'path');
+    const found = TOOL_ICONS.find(([re]) => re.test(name));
+    path.setAttribute('d', found ? found[1] : 'M12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2');
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', 'currentColor');
+    path.setAttribute('stroke-width', '2');
+    path.setAttribute('stroke-linecap', 'round');
+    path.setAttribute('stroke-linejoin', 'round');
+    svg.append(path);
+    return svg;
+}
+
+/**
+ * The bar of a result: how much of the allowed error the measured one uses.
+ * @param {import('./results.js').Check} check
+ */
+export function gauge(check) {
+    const bar = h('span', { class: 'gauge', 'aria-hidden': 'true' }, h('i'), h('u'));
+    const share = check.tolerance > 0 && check.error !== null ? Math.abs(check.error) / check.tolerance : 0;
+    // CSSOM writes are allowed by the CSP.
+    bar.style.setProperty('--fill', `${Math.min(100, share * LIMIT_AT)}%`);
+    return bar;
+}
+
+/** @param {boolean} pass */
+export const verdict = (pass) => h('span', { class: pass ? 'verdict' : 'verdict verdict--fail' }, pass ? '✓ PASS' : '✕ FAIL');
 
 /**
  * The demo a location hash names, or null for in-page anchors (#about ...).
@@ -83,13 +148,15 @@ function decimalsOf(step) {
 
 /**
  * @typedef {object} ControlsElements
- * @property {HTMLElement} tools
+ * @property {HTMLElement} tools     the main tools, under the stage
+ * @property {HTMLElement} toolsMore the other tools, behind "More"
+ * @property {HTMLElement} knobs     the two main sliders, under the stage
  * @property {HTMLElement} scene
  * @property {HTMLElement} quality
  * @property {HTMLElement} actions
  * @property {HTMLElement} params
  * @property {HTMLElement} inside    "Inside view" toggles (overlay parameters)
- * @property {HTMLButtonElement} more
+ * @property {HTMLButtonElement} more  marked when the tool in use is behind it
  * @property {HTMLElement} readouts
  */
 
@@ -128,13 +195,6 @@ export class Controls {
          *  hash: pieces joined into one hexadecimal readout, or 0 for a number */
         this.metricEls = [];
         this.speedText = '';
-
-        els.more.addEventListener('click', () => {
-            const open = els.more.getAttribute('aria-expanded') !== 'true';
-            els.more.setAttribute('aria-expanded', String(open));
-            els.params.classList.toggle('is-open', open);
-            els.more.textContent = open ? 'Fewer settings' : 'More settings';
-        });
     }
 
     /**
@@ -160,11 +220,11 @@ export class Controls {
     /** Remove every control. */
     clear() {
         const e = this.els;
-        for (const el of [e.tools, e.scene, e.quality, e.actions, e.inside, e.params, e.readouts]) {
+        for (const el of [e.tools, e.toolsMore, e.knobs, e.scene, e.quality, e.actions, e.inside, e.params, e.readouts]) {
             el.replaceChildren();
             el.hidden = true;
         }
-        e.more.hidden = true;
+        e.more.classList.remove('has-active');
         this.demo = null;
         this.updaters.clear();
         this.toolButtons = [];
@@ -223,11 +283,12 @@ export class Controls {
     /** @private */
     buildTools(info) {
         if (info.tool_param < 0 || info.tools.length === 0) return;
-        const labelId = 'ctl-tools-label';
-        const group = h('div', { class: 'seg seg--tools', role: 'group', 'aria-labelledby': labelId });
-        for (const t of info.tools) {
+        const main = h('div', { class: 'rounds', role: 'group', 'aria-label': 'Tool' });
+        const rest = h('div', { class: 'chips', role: 'group', 'aria-labelledby': 'ctl-tools-label' });
+        info.tools.forEach((t, i) => {
+            const first = i < MAIN_TOOLS;
             const b = /** @type {HTMLButtonElement} */ (h('button', {
-                type: 'button', class: 'seg-btn', 'aria-pressed': 'false', 'data-id': t.id,
+                type: 'button', class: first ? 'round' : 'tool-pill', 'aria-pressed': 'false', 'data-id': t.id,
                 title: t.hint || null,
                 onclick: () => {
                     if (!this.demo) return;
@@ -235,17 +296,23 @@ export class Controls {
                     this.showTool(t.id);
                     this.hooks.tool(t);
                 },
-            }, t.name));
+            }, toolIcon(t.name), h('span', {}, t.name)));
             this.toolButtons.push(b);
-            group.append(b);
-        }
-        this.els.tools.append(h('span', { class: 'ctl-label', id: labelId }, 'Tool'), group);
+            (first ? main : rest).append(b);
+        });
+        this.els.tools.append(main);
         this.els.tools.hidden = false;
+        if (info.tools.length > MAIN_TOOLS) {
+            this.els.toolsMore.append(h('span', { class: 'ctl-label', id: 'ctl-tools-label' }, 'More tools'), rest);
+            this.els.toolsMore.hidden = false;
+        }
     }
 
     /** @private */
     showTool(id) {
         for (const b of this.toolButtons) b.setAttribute('aria-pressed', String(Number(b.dataset.id) === id));
+        const behind = this.toolButtons.findIndex((b) => Number(b.dataset.id) === id) >= MAIN_TOOLS;
+        this.els.more.classList.toggle('has-active', behind);
     }
 
     /**
@@ -331,21 +398,64 @@ export class Controls {
         this.els.inside.hidden = false;
     }
 
-    /** @private Sliders, choices and switches, by kind. */
+    /** @private Sliders, choices and switches, by kind; the first sliders are knobs. */
     buildParams(info) {
-        let count = 0;
+        let count = 0, knobs = 0;
         for (const p of info.params) {
             if (p.id === info.tool_param) continue; // shown as the tool buttons
             if (p.overlay) continue; // shown under "Inside view"
+            if (p.kind === 'range' && knobs < MAIN_KNOBS) {
+                this.els.knobs.append(this.knobParam(p));
+                knobs++;
+                continue;
+            }
             const el = p.kind === 'range' ? this.rangeParam(p)
                 : p.kind === 'choice' ? this.choiceParam(p)
                     : this.toggleParam(p);
             this.els.params.append(el);
             count++;
         }
-        if (count === 0) return;
-        this.els.params.hidden = false;
-        this.els.more.hidden = false;
+        this.els.knobs.hidden = knobs === 0;
+        this.els.params.hidden = count === 0;
+    }
+
+    /**
+     * @private A slider drawn as a round knob. It stays a real range input
+     * (focus, arrow keys, screen readers); dragging the dial up or right
+     * turns it.
+     */
+    knobParam(p) {
+        const el = this.rangeParam(p);
+        const input = /** @type {HTMLInputElement} */ (el.querySelector('input'));
+        input.classList.add('knob-input');
+        const face = h('span', { class: 'knob-face', 'aria-hidden': 'true' });
+        const dial = h('span', { class: 'knob-dial' }, input, face);
+        el.classList.add('knob');
+        el.prepend(dial);
+        let from = null;
+        dial.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            input.focus({ preventScroll: true });
+            dial.setPointerCapture(e.pointerId);
+            from = { x: e.clientX, y: e.clientY, v: Number(input.value), moved: false };
+        });
+        dial.addEventListener('pointermove', (e) => {
+            if (!from) return;
+            const turn = (e.clientX - from.x - (e.clientY - from.y)) / KNOB_DRAG_PX;
+            const before = input.value;
+            input.value = String(from.v + turn * (p.max - p.min));
+            if (input.value === before) return;
+            from.moved = true;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        const end = () => {
+            if (from && from.moved) input.dispatchEvent(new Event('change', { bubbles: true }));
+            from = null;
+        };
+        dial.addEventListener('pointerup', end);
+        dial.addEventListener('pointercancel', end);
+        return el;
     }
 
     /** @private */
@@ -368,7 +478,10 @@ export class Controls {
             out.textContent = v.toFixed(dec) + unit;
             // The filled part of the track; CSSOM writes are allowed by the CSP.
             const span = p.max - p.min;
-            input.style.setProperty('--fill', `${span > 0 ? ((v - p.min) / span) * 100 : 0}%`);
+            const share = span > 0 ? (v - p.min) / span : 0;
+            input.style.setProperty('--fill', `${share * 100}%`);
+            // The same, as a number, for a knob's dial and pointer.
+            input.parentElement.style.setProperty('--turn', String(share));
         };
         input.addEventListener('input', () => {
             if (!this.demo) return;
@@ -499,16 +612,31 @@ export function renderAbout(els, entry, info, measure) {
 }
 
 /**
- * Fill the result half: the headline check from the results file, or "Not
- * measured yet". Every number shown comes from the file (12.2).
- * @param {HTMLElement} el
+ * @typedef {object} ResultElements
+ * @property {HTMLElement} result   the card in "About this demo"
+ * @property {HTMLElement} readout  the lit readout above the stage
+ * @property {HTMLDetailsElement} checksFold
+ * @property {HTMLElement} checksTitle
+ * @property {HTMLElement} checksSub
+ * @property {HTMLElement} checks
+ */
+
+/**
+ * Show the headline check from the results file in the readout and the About
+ * card, and every check in the fold; or "Not measured yet". Every number
+ * shown comes from the file (12.2).
+ * @param {ResultElements} els
  * @param {import('./manifest.js').DemoEntry} entry
  * @param {string|undefined} variantId  quality level shown, for water
  * @param {AbortSignal} signal  aborted when the visitor moves on
  */
-export async function renderResult(el, entry, variantId, signal) {
+export async function renderResult(els, entry, variantId, signal) {
+    const el = els.result;
     el.replaceChildren(h('p', { class: 'result-kicker' }, 'Headline result'),
         h('p', { class: 'result-wait' }, 'Loading the measured result…'));
+    els.readout.replaceChildren(h('span', { class: 'led-what' }, 'Loading the measured result…'));
+    els.checksFold.hidden = true;
+    els.checks.replaceChildren();
     let headline = null;
     try {
         headline = await loadHeadline(entry.id, variantId, signal);
@@ -518,6 +646,8 @@ export async function renderResult(el, entry, variantId, signal) {
     if (signal.aborted) return;
 
     const level = variantId && entry.variants ? entry.variants.find((v) => v.id === variantId) : null;
+    showReadout(els.readout, headline, level);
+    showChecks(els, headline, level);
     const parts = [h('p', { class: 'result-kicker' }, 'Headline result',
         level ? h('span', { class: 'tag' }, `${level.label} quality`) : null)];
 
@@ -534,9 +664,7 @@ export async function renderResult(el, entry, variantId, signal) {
             c.unit ? h('p', { class: 'result-unit' }, `Unit: ${c.unit}`) : null,
             h('p', { class: 'result-verdict' },
                 h('span', { class: c.pass ? 'badge badge--pass' : 'badge badge--fail' }, c.pass ? 'Pass' : 'Fail'),
-                h('span', { class: 'result-meta' },
-                    headline.build === 'wasm' ? 'WebAssembly build' : headline.build === 'native' ? 'Native build' : headline.build,
-                    commitLink(headline.commit))));
+                h('span', { class: 'result-meta' }, buildName(headline.build), commitLink(headline.commit))));
     }
     if (entry.id === 'water') {
         parts.push(h('p', { class: 'result-note' },
@@ -544,6 +672,48 @@ export async function renderResult(el, entry, variantId, signal) {
     }
     // Leave out the parts that are null (no unit): replaceChildren would print them.
     el.replaceChildren(...parts.filter(Boolean));
+}
+
+const buildName = (build) => (build === 'wasm' ? 'WebAssembly build' : build === 'native' ? 'Native build' : build);
+
+/** The readout above the stage: name, value, verdict, gauge, limit. */
+function showReadout(el, headline, level) {
+    if (!headline) {
+        el.replaceChildren(h('span', { class: 'led-what' }, 'Not measured yet.'));
+        el.classList.remove('is-fail');
+        return;
+    }
+    const c = headline.check;
+    const { value, limit } = headlineText(c);
+    el.classList.toggle('is-fail', !c.pass);
+    el.replaceChildren(
+        h('span', { class: 'led-what' }, c.name),
+        h('span', { class: 'led-value' }, value),
+        verdict(c.pass),
+        gauge(c),
+        h('span', { class: 'led-limit' }, c.pass ? `limit ${limit}` : `error ${value}, limit ${limit}`),
+        h('span', { class: 'led-level' }, level ? `${level.label} quality` : ''));
+}
+
+/** Every check in the results file, as a table in its fold. */
+function showChecks(els, headline, level) {
+    if (!headline) return;
+    const { total, passed } = headline.checks;
+    els.checksTitle.textContent = `All ${total} checks`;
+    els.checksSub.textContent = `${passed} of ${total} pass in the ${buildName(headline.build)}`;
+    const num = (v, unit) => (v === null ? '—' : `${formatMeasured(v)}${unit ? ` ${unit}` : ''}`);
+    const table = h('table', { class: 'checks' },
+        h('thead', {}, h('tr', {}, ['Check', 'Measured', 'Reference', 'Result'].map((t) => h('th', { scope: 'col' }, t)))),
+        h('tbody', {}, headline.list.map((c) => h('tr', {},
+            h('td', {}, c.name),
+            h('td', { class: 'num' }, num(c.measured, c.unit)),
+            h('td', { class: 'num' }, num(c.reference, c.unit)),
+            h('td', { class: c.pass ? 'is-pass' : 'is-fail' }, c.pass ? '✓ Pass' : '✕ Fail')))));
+    els.checks.replaceChildren(
+        h('div', { class: 'checks-scroll', tabindex: 0, role: 'region', 'aria-label': 'Checks table' }, table),
+        h('p', { class: 'checks-note' },
+            level ? `These are the ${level.label} quality level’s checks, from ${headline.file}.` : `From ${headline.file}.`));
+    els.checksFold.hidden = false;
 }
 
 /** " · commit abc1234", linked when it looks like a real hash. */
