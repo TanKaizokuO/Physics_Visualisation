@@ -1,6 +1,7 @@
 // cdp.mjs: what tools/smoke.mjs and tools/screenshots.mjs share (Node 22 built-ins only):
 // PNG decoding and encoding, a DevTools-protocol client over the global WebSocket, starting
-// tools/serve.mjs and headless Chrome, and one page (tab) with its console problems.
+// tools/serve.mjs and headless Chrome (with tools/reaper.mjs to stop both if this process dies),
+// and one page (tab) with its console problems.
 
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -270,12 +271,39 @@ export function waitForLine(stream, re, ms, what) {
     });
 }
 
+/* ---- Cleanup if this process dies ------------------------------------------------ */
+
+/** @type {import('node:child_process').ChildProcess | null} */
+let reaper = null;
+
+/**
+ * Tell tools/reaper.mjs about a process to kill (and a folder to remove) if this process ends
+ * without stopping it, or that it was stopped. The reaper is started once, in its own process
+ * group, and notices our end when its stdin pipe closes, so even SIGKILL is covered.
+ * @param {{add: {pid: number, group?: boolean, dir?: string}} | {del: number}} msg
+ */
+function guard(msg) {
+    if (!reaper) {
+        reaper = spawn(process.execPath, [path.join(here, 'reaper.mjs')], { detached: true, stdio: ['pipe', 'ignore', 'inherit'] });
+        reaper.on('error', () => {});
+        reaper.stdin.on('error', () => {});
+        // Neither the reaper nor its pipe keeps this process alive.
+        reaper.unref();
+        reaper.stdin.unref();
+    }
+    reaper.stdin.write(`${JSON.stringify(msg)}\n`);
+}
+
 /** Serve a folder with tools/serve.mjs on a free port. @param {string} dist */
 export async function startServer(dist) {
     const port = await freePort();
     const child = spawn(process.execPath, [path.join(here, 'serve.mjs'), dist, '--port', String(port)], {
         cwd: repo, stdio: ['ignore', 'pipe', 'pipe'],
     });
+    if (child.pid) {
+        guard({ add: { pid: child.pid } });
+        child.once('exit', () => guard({ del: child.pid }));
+    }
     const ready = waitForLine(child.stdout, /serve: .* at (http:\/\/\S+)/, 10000, 'tools/serve.mjs');
     // Keep reading, so the request log never fills the pipe.
     child.stderr.on('data', (d) => process.stderr.write(`serve: ${d}`));
@@ -312,7 +340,9 @@ export async function startChrome(o) {
     else args.push(...(process.env.SMOKE_GPU_FLAGS || '--enable-gpu --ignore-gpu-blocklist --use-angle=vulkan --enable-features=Vulkan').split(/\s+/).filter(Boolean));
     if (o.noSandbox) args.push('--no-sandbox');
     args.push('about:blank');
-    const child = spawn(o.chrome, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    // Its own process group, so stopChrome and the reaper can stop every Chrome process at once.
+    const child = spawn(o.chrome, args, { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+    if (child.pid) guard({ add: { pid: child.pid, group: true, dir: profile } });
     const spawned = new Promise((_, reject) => child.on('error', (e) => reject(new Error(`cannot start ${o.chrome}: ${e.message}`))));
     const m = await Promise.race([
         waitForLine(child.stderr, /DevTools listening on (ws:\/\/\S+)/, 20000, o.chrome),
@@ -322,17 +352,25 @@ export async function startChrome(o) {
     return { child, profile, ws: m[1] };
 }
 
+/** Send a signal to Chrome's whole process group (the browser, GPU and renderer processes). */
+function signalChrome(chrome, sig) {
+    try { process.kill(-chrome.child.pid, sig); } catch { /* already gone */ }
+}
+
 /** Stop Chrome (and wait for it), then remove its profile. */
 export async function stopChrome(chrome) {
-    chrome.child.kill('SIGTERM');
+    signalChrome(chrome, 'SIGTERM');
     await new Promise((r) => {
-        if (chrome.child.exitCode !== null) r(undefined);
+        if (chrome.child.exitCode !== null || chrome.child.signalCode !== null) r(undefined);
         else {
             chrome.child.once('exit', () => r(undefined));
-            setTimeout(() => { chrome.child.kill('SIGKILL'); r(undefined); }, 3000);
+            setTimeout(() => r(undefined), 3000);
         }
     });
+    // Whatever is left of the group (a child that outlived the browser, or a browser that hung).
+    signalChrome(chrome, 'SIGKILL');
     await rm(chrome.profile, { recursive: true, force: true }).catch(() => {});
+    guard({ del: chrome.child.pid });
 }
 
 /* ---- One page ------------------------------------------------------------------ */
